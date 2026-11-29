@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Moon, Bookmark, BookmarkCheck, List, Type } from 'lucide-react';
+import { Moon, Bookmark, BookmarkCheck, List, Type, TextSelect } from 'lucide-react';
 import { loadBooks, saveBooks, loadText, addReadingSeconds, loadChapters, loadAnno, saveAnno } from '../lib/store.js';
 import { offsetsOf, percentAt, statusOf } from '../lib/progress.js';
 import { splitSentences, pickDefaultVoice } from '../lib/speech.js';
@@ -539,6 +539,26 @@ export default function Reader({ book, onBack, onProgress, addEntries, toast }) 
     }
   }
 
+  // 選字模式：開啟後長按只用來圈選文字，不再觸發朗讀；關閉則維持長按從這裡開始朗讀。
+  const [selectMode, setSelectMode] = useState(() => {
+    try {
+      return localStorage.getItem('zen_read_select') === '1';
+    } catch {
+      return false;
+    }
+  });
+  function toggleSelectMode() {
+    setSelectMode((v) => {
+      const next = !v;
+      try {
+        localStorage.setItem('zen_read_select', next ? '1' : '0');
+      } catch {
+        /* 儲存空間不足時略過 */
+      }
+      return next;
+    });
+  }
+
   function toggleNight() {
     changeSetting('theme', s.theme === 'dark' ? 'cream' : 'dark');
   }
@@ -658,6 +678,7 @@ export default function Reader({ book, onBack, onProgress, addEntries, toast }) 
   }
 
   function pressStart(e) {
+    if (selectMode) return; // 選字模式：不攔截長按，讓系統直接圈選文字
     const el = e.target.closest?.('[data-para]');
     if (!el) return;
     const t = e.touches[0];
@@ -764,6 +785,14 @@ export default function Reader({ book, onBack, onProgress, addEntries, toast }) 
           </span>
         </div>
         <div className="reader-tools">
+          <button
+            className={`ghost${selectMode ? ' on' : ''}`}
+            onClick={toggleSelectMode}
+            aria-label={selectMode ? '關閉選字模式' : '開啟選字模式'}
+            title={selectMode ? '選字模式：長按可圈選文字' : '朗讀模式：長按從這裡開始朗讀'}
+          >
+            <TextSelect size={19} />
+          </button>
           <button className="ghost" onClick={toggleNight} aria-label="夜間模式" title="夜間模式">
             <Moon size={19} />
           </button>
