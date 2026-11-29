@@ -3,7 +3,7 @@
 .phonics{margin:10px 0 4px;display:flex;flex-direction:column;gap:4px;background:#fbf4e8;border:1px solid #efe0c4;border-radius:12px;padding:10px 12px}.phonics span{font-size:12px;color:#8a5a2b}.phonics b{font-size:15px;letter-spacing:.12em;color:#3b2a18}.phonics p{margin:0;font-size:12px;line-height:1.6;color:#6f6a5f}.phonics-hint{font-size:14px;letter-spacing:.14em;color:#8a5a2b;margin:6px 0 0}
 
 /* 選取文字浮動選單（複習頁） */
-.sel-menu{position:fixed;z-index:60;display:flex;gap:2px;padding:5px;border-radius:12px;background:#3b2f25;box-shadow:0 8px 24px rgba(0,0,0,.2);transform:translate(-50%,-100%);}
+.sel-menu{position:fixed;z-index:200;display:flex;gap:2px;padding:5px;border-radius:12px;background:#3b2f25;box-shadow:0 8px 24px rgba(0,0,0,.2);transform:translate(-50%,-100%);}
 .sel-menu.below{transform:translate(-50%,0);}
 .sel-menu button{display:flex;align-items:center;gap:4px;border:0;background:transparent;color:#fff;font-size:14px;padding:6px 9px;border-radius:8px;white-space:nowrap;}
 .sel-menu button:active{background:rgba(255,255,255,.15);}

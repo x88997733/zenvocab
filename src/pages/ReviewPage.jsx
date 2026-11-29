@@ -1,6 +1,6 @@
 import {useMemo,useRef,useState} from 'react';
 import {GraduationCap,Volume2,Mic,MicOff,RotateCcw,Check,Smile,Plus,X} from 'lucide-react';
-import {dueEntries} from '../utils/vocab';
+import {dueEntries,norm} from '../utils/vocab';
 import {speak,similarity} from '../utils/speech';
 import {useSpeech} from '../hooks/useSpeech';
 import {lookupWord} from '../services/api';
@@ -15,8 +15,10 @@ export default function ReviewPage({entries,onGrade,toast,addEntries}){
   const [detail,setDetail]=useState(null);
   const [busy,setBusy]=useState(false);
   const cardRef=useRef(null);
+  const sheetRef=useRef(null);
   const {listening,start,stop}=useSpeech();
   const item=queue[index];
+  const inLibrary=Boolean(detail)&&entries.some(x=>norm(x.word)===norm(detail.word));
 
   function grade(g){onGrade(item.id,g);setShow(false);setSpoken('');setScore(null);if(index>=queue.length-1)setIndex(0);}
 
@@ -73,17 +75,18 @@ export default function ReviewPage({entries,onGrade,toast,addEntries}){
         :<button className="show-answer" onClick={()=>setShow(true)}>顯示答案</button>}
     </article>
     <SelectionMenu targetRef={cardRef} onSpeak={speak} onLookup={lookup} onAdd={addFromText}/>
+    <SelectionMenu targetRef={sheetRef} onSpeak={speak} onLookup={lookup} onAdd={addFromText}/>
     {show&&<div className="grade-grid">
       <button onClick={()=>grade('again')}><RotateCcw/><strong>忘記</strong><span>今天再看</span></button>
       <button onClick={()=>grade('good')}><Check/><strong>記得</strong><span>延後複習</span></button>
       <button onClick={()=>grade('easy')}><GraduationCap/><strong>很熟</strong><span>拉長間隔</span></button>
     </div>}
     {detail&&<div className="modal-backdrop" onClick={()=>setDetail(null)}>
-      <section className="sheet" onClick={e=>e.stopPropagation()}>
+      <section className="sheet" ref={sheetRef} onClick={e=>e.stopPropagation()}>
         <header><div><h2>{detail.word}</h2><p>{detail.phonetic} · {detail.partOfSpeech} · {detail.level}</p></div><button onClick={()=>setDetail(null)}><X/></button></header>
         <div className="detail-actions">
           <button onClick={()=>speak(detail.word)}><Volume2/>聽發音</button>
-          <button onClick={()=>addOne(detail)} disabled={busy}><Plus/>加入單字庫</button>
+          <button onClick={()=>addOne(detail)} disabled={busy||inLibrary}>{inLibrary?'已在單字庫':<><Plus/>加入單字庫</>}</button>
         </div>
         {(detail.kk||detail.phonicsSplit)&&<div className="phonics">{detail.kk&&<span>KK [{detail.kk}]</span>}{detail.phonicsSplit&&<b>{detail.phonicsSplit}</b>}{detail.phonicsRule&&<p>{detail.phonicsRule}</p>}</div>}
         <h3>{detail.translation}</h3>
