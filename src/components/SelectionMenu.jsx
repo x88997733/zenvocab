@@ -17,7 +17,8 @@ export default function SelectionMenu({targetRef,onSpeak,onLookup,onAdd}){
       const rect=sel.getRangeAt(0).getBoundingClientRect();
       if(!rect.width&&!rect.height)return;
       textRef.current=text;
-      const below=rect.top<72;
+      // iOS 系統選單通常會出現在選取文字上方，所以我們的選單優先放在下方；下方放不下才放上方。
+      const below=rect.bottom+60<window.innerHeight;
       const half=130;
       const center=rect.left+rect.width/2;
       setMenu({
