@@ -8,3 +8,10 @@
 .sel-menu button{display:flex;align-items:center;gap:4px;border:0;background:transparent;color:#fff;font-size:14px;padding:6px 9px;border-radius:8px;white-space:nowrap;}
 .sel-menu button:active{background:rgba(255,255,255,.15);}
 .sel-menu svg{width:15px;height:15px;}
+
+/* 單字庫等級分類 */
+.level-tabs{display:flex;gap:6px;overflow-x:auto;margin:8px 0;padding-bottom:2px;scrollbar-width:none;}
+.level-tabs button{flex:0 0 auto;display:flex;align-items:center;gap:4px;border:1px solid #e3d6bf;background:#fff;color:#8a5a2b;border-radius:999px;padding:6px 12px;font-size:14px;}
+.level-tabs button small{font-size:11px;opacity:.7;}
+.level-tabs button.active{background:#8a5a2b;color:#fff;border-color:#8a5a2b;}
+.level-tabs button.active small{opacity:.85;}
