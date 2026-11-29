@@ -14,7 +14,7 @@ const hue = (s) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 // 沒有封面的書：依書名取色，做成漸層封面
 const coverBg = (title) => `linear-gradient(160deg, hsl(${hue(title)} 42% 48%), hsl(${hue(title)} 40% 30%))`;
 
-export default function Shelf({ books, onOpen, onChanged, onWriteNote, toast }) {
+export default function Shelf({ books, onOpen, onChanged, onWriteNote, onPages, toast }) {
   const inputRef = useRef(null);
   const coverRef = useRef(null);
   const tocRef = useRef(null);
@@ -287,6 +287,7 @@ export default function Shelf({ books, onOpen, onChanged, onWriteNote, toast }) 
             <div className="card-actions">
               {!book.physical && <button onClick={() => onOpen(book.id)}>{book.percent > 0 ? '繼續' : '開始'}</button>}
               <button onClick={() => onWriteNote(book)}>寫心得</button>
+              {book.physical && <button onClick={() => onPages?.(book)}>拍內頁</button>}
               {book.physical && <button onClick={() => toggleFinished(book)}>標記已讀完</button>}
               <button className="ghost" onClick={() => removeBook(book)}>
                 刪除

@@ -5,6 +5,7 @@ import Reader from './pages/Reader.jsx';
 import Stats from './pages/Stats.jsx';
 import Notes from './pages/Notes.jsx';
 import NoteFlow from './pages/NoteFlow.jsx';
+import PhysicalPages from './pages/PhysicalPages.jsx';
 import './reading.css';
 
 export default function ReadingApp({ addEntries, toast }) {
@@ -12,6 +13,7 @@ export default function ReadingApp({ addEntries, toast }) {
   const [books, setBooks] = useState([]);
   const [openId, setOpenId] = useState(null);
   const [noteTarget, setNoteTarget] = useState(null); // { book, existing? }
+  const [pagesBook, setPagesBook] = useState(null); // 實體書內頁
 
   const refresh = useCallback(async () => {
     setBooks(await loadBooks());
@@ -69,12 +71,21 @@ export default function ReadingApp({ addEntries, toast }) {
           閱讀統計
         </button>
       </div>
+      {pagesBook && (
+        <PhysicalPages
+          book={pagesBook}
+          addEntries={addEntries}
+          toast={toast}
+          onClose={() => setPagesBook(null)}
+        />
+      )}
       {tab === 'shelf' && (
         <Shelf
           books={books}
           onOpen={setOpenId}
           onChanged={refresh}
           onWriteNote={(book) => setNoteTarget({ book })}
+          onPages={setPagesBook}
           toast={toast}
         />
       )}

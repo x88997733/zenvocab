@@ -238,3 +238,19 @@
 .rd-root .empty-icon { width: 64px; height: 64px; border-radius: 50%; background: #efe2c6; color: var(--accent); display: flex; align-items: center; justify-content: center; margin-bottom: 4px; }
 .rd-root .empty-state button { margin-top: 10px; }
 .rd-root input[type=range] { accent-color: var(--accent); }
+
+/* 實體書內頁 */
+.phys-wrap{position:fixed;inset:0;z-index:90;background:#f6f1e7;color:#283129;overflow-y:auto;padding-bottom:40px;}
+.phys-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;padding:12px 14px;background:#f6f1e7;border-bottom:1px solid #e3d6bf;}
+.phys-title{flex:1;min-width:0;display:flex;flex-direction:column;}
+.phys-title strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.phys-title span{font-size:12px;color:#8a7a66;}
+.phys-busy{padding:10px 14px;background:#f4eadb;color:#8a5a2b;font-size:14px;text-align:center;}
+.phys-empty{padding:40px 24px;color:#6b5d4b;line-height:1.8;text-align:center;}
+.phys-tools{display:flex;justify-content:space-between;padding:8px 14px;}
+.phys-text{margin:8px 16px;padding:18px;background:#fff;border-radius:16px;font-size:18px;line-height:1.95;user-select:text;-webkit-user-select:text;}
+.phys-text p{margin:0 0 .9em;text-indent:2em;white-space:pre-wrap;}
+.phys-edit{margin:8px 16px;}
+.phys-edit textarea{width:100%;min-height:320px;font:inherit;font-size:17px;line-height:1.8;padding:12px;border-radius:12px;border:1px solid #e3d6bf;background:#fff;}
+.phys-edit div{display:flex;gap:8px;justify-content:flex-end;margin-top:8px;}
+.phys-hint{margin:6px 16px;font-size:13px;color:#8a7a66;line-height:1.6;}

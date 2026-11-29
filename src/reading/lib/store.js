@@ -43,6 +43,7 @@ export async function deleteBookData(id) {
   await del(`chapters:${id}`);
   await del(`anno:${id}`);
   await del(`analysis:${id}`);
+  await del(`phys:${id}`);
 }
 
 // 目錄（章節）
@@ -56,3 +57,7 @@ export const saveAnno = (id, anno) => set(`anno:${id}`, anno);
 // 書籍解析（AI 產生一次後保存，可重新產生）
 export const loadAnalysis = (id) => get(`analysis:${id}`).then((v) => v ?? null);
 export const saveAnalysis = (id, data) => set(`analysis:${id}`, data);
+
+// 實體書拍下的內頁文字：[{ id, text, createdAt }]
+export const loadPhysPages = (id) => get(`phys:${id}`).then((v) => v ?? []);
+export const savePhysPages = (id, pages) => set(`phys:${id}`, pages);
