@@ -254,3 +254,12 @@
 .phys-edit textarea{width:100%;min-height:320px;font:inherit;font-size:17px;line-height:1.8;padding:12px;border-radius:12px;border:1px solid #e3d6bf;background:#fff;}
 .phys-edit div{display:flex;gap:8px;justify-content:flex-end;margin-top:8px;}
 .phys-hint{margin:6px 16px;font-size:13px;color:#8a7a66;line-height:1.6;}
+
+/* 讀書心得：以書為單位 */
+.note-books{display:flex;flex-direction:column;gap:10px;padding:4px 0;}
+.note-book{display:flex;gap:12px;align-items:center;text-align:left;background:#fffdf8;border:1px solid #e3d6bf;border-radius:16px;padding:14px;}
+.note-book svg{flex:0 0 auto;color:#8a5a2b;}
+.note-book > div{display:flex;flex-direction:column;min-width:0;}
+.note-book-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
+.note-book-head strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.note-preview{display:block;font-weight:600;color:#283129;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}

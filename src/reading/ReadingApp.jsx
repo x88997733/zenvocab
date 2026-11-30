@@ -91,6 +91,7 @@ export default function ReadingApp({ addEntries, toast }) {
       )}
       {tab === 'notes' && (
         <Notes
+          onWrite={(b) => setNoteTarget({ book: b })}
           onEdit={(n) =>
             setNoteTarget({ book: { id: n.bookId, title: n.bookTitle, author: n.bookAuthor }, existing: n })
           }
