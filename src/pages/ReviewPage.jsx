@@ -6,8 +6,15 @@ import {useSpeech} from '../hooks/useSpeech';
 import {lookupWord} from '../services/api';
 import SelectionMenu from '../components/SelectionMenu';
 
+const BATCH=5; // 每組五個，背完可選擇再背一組或結束
+
 export default function ReviewPage({entries,onGrade,toast,addEntries}){
   const queue=useMemo(()=>dueEntries(entries),[entries]);
+  const [total]=useState(()=>dueEntries(entries).length);
+  const [done,setDone]=useState(0);
+  const [inBatch,setInBatch]=useState(0);
+  const [batchOver,setBatchOver]=useState(false);
+  const [ended,setEnded]=useState(false);
   const [index,setIndex]=useState(0);
   const [show,setShow]=useState(false);
   const [spoken,setSpoken]=useState('');
@@ -20,7 +27,7 @@ export default function ReviewPage({entries,onGrade,toast,addEntries}){
   const item=queue[index];
   const inLibrary=Boolean(detail)&&entries.some(x=>norm(x.word)===norm(detail.word));
 
-  function grade(g){onGrade(item.id,g);setShow(false);setSpoken('');setScore(null);if(index>=queue.length-1)setIndex(0);}
+  function grade(g){onGrade(item.id,g);setShow(false);setSpoken('');setScore(null);setDone(d=>d+1);const n=inBatch+1;if(n>=BATCH){setBatchOver(true);setInBatch(0);}else setInBatch(n);if(index>=queue.length-1)setIndex(0);}
 
   function mic(){
     if(listening)return stop();
@@ -54,10 +61,12 @@ export default function ReviewPage({entries,onGrade,toast,addEntries}){
     finally{setBusy(false);}
   }
 
+  if(ended)return <div className="page"><div className="review-done"><Smile/><h1>今天先到這裡</h1><p>今天完成 {done} 個單字。明天再來，每天一組五個，慢慢就記住了。</p></div></div>;
+  if(batchOver)return <div className="page"><div className="review-done"><Check/><h1>這一組完成了</h1><p>已完成 {BATCH} 個。要再背一組五個，還是今天到這裡？</p><div className="batch-choice"><button className="primary" onClick={()=>setBatchOver(false)}>再背五個</button><button onClick={()=>setEnded(true)}>結束</button></div></div></div>;
   if(!item)return <div className="page"><div className="review-done"><Smile/><h1>今天複習完成</h1><p>做得很好。明天再回來複習到期字卡。</p></div></div>;
 
   return <div className="page review-page">
-    <header className="review-head"><div><span>今日複習</span><strong>{index+1} / {queue.length}</strong></div><div className="progress"><i style={{width:`${((index+1)/queue.length)*100}%`}}/></div></header>
+    <header className="review-head"><div><span>今日 {done} / {total}</span><strong>本組 {inBatch+1} / {BATCH}</strong></div><div className="progress"><i style={{width:`${total?(done/total)*100:0}%`}}/></div></header>
     <article className="review-card" ref={cardRef}>
       <div className="review-word">
         <span>{item.level}</span>

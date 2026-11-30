@@ -15,3 +15,8 @@
 .level-tabs button small{font-size:11px;opacity:.7;}
 .level-tabs button.active{background:#8a5a2b;color:#fff;border-color:#8a5a2b;}
 .level-tabs button.active small{opacity:.85;}
+
+/* 複習一組五個：完成後的選擇 */
+.batch-choice{display:flex;gap:10px;justify-content:center;margin-top:16px;}
+.batch-choice button{min-width:120px;padding:10px 16px;border-radius:12px;border:1px solid #e3d6bf;background:#fff;color:#8a5a2b;font-size:16px;}
+.batch-choice button.primary{background:#8a5a2b;color:#fff;border-color:#8a5a2b;}
