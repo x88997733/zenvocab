@@ -1,0 +1,13 @@
+{
+  "name": "zenvocab-sync-lab",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Isolated prototype for ZenVocab R3.5 sync design. Not part of the production app.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "^6.0.0"
+  }
+}
