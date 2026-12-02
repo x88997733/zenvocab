@@ -61,6 +61,8 @@ Phase 3 尚未包含：切換讀取來源（須等資料確認完整）、把 mi
   `repaired` 只有在寫入被嘗試、Web Locks 可用、鏡像狀態為 ok，且寫入後完整性結果為 `consistent` 時才為 `true`；`after` 永遠取自 `checkIntegrity`。
 - `observe()`：唯讀，不拋出。回報切換狀態、鏡像狀態、遷移狀態與完整性結果。
 
+`hasLocks` 預設為 `false`（fail-closed）：沒有明確提供 Web Locks 狀態時，`reconcile` 不會寫入鏡像，`preSwitchCheck` 會列出 `web-locks-unavailable`。
+
 App 的 `loadEntries` 仍會合併所有歷史鍵，本階段沒有改動；`readFormal` 只讀 `zen_vocab_v5`，與完整性檢查的定義一致。
 
 ## Phase 2 尚未包含

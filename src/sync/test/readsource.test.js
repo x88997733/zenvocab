@@ -224,3 +224,25 @@ test('reconcile when the mirror write fails: repaired false, after diverged, err
   assert.equal(storage.writes, writesBefore, 'localStorage untouched');
   await failingMirror.close(); db.close();
 });
+
+test('default hasLocks (not passed) is fail-closed: reconcile never calls mirror.save', async () => {
+  const { mirror, db, storage } = await setup();
+  await appSave(storage, mirror, [W('1', 'apple')]);
+  storage.setItem(APP_LIST_KEY, JSON.stringify([W('1', 'apple'), W('2', 'pear')])); // unmirrored edit
+  let saveCalls = 0;
+  const origSave = mirror.save.bind(mirror);
+  mirror.save = (list) => { saveCalls++; return origSave(list); };
+  const defaulted = createReadSource({ db, storage, mirror }); // no hasLocks passed
+  const writesBefore = storage.writes;
+  const r = await defaulted.reconcile();
+  assert.equal(saveCalls, 0, 'mirror.save must not be called without explicit Web Locks');
+  assert.equal(r.attempted, false);
+  assert.equal(r.repaired, false);
+  assert.equal(r.before, 'diverged');
+  assert.equal(r.after, 'diverged');
+  assert.equal(storage.writes, writesBefore, 'localStorage untouched');
+  // Without Web Locks the pre-switch gate also blocks.
+  const gate = await defaulted.preSwitchCheck();
+  assert.ok(gate.blockers.includes('web-locks-unavailable'));
+  await mirror.close(); db.close();
+});

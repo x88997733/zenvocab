@@ -14,7 +14,7 @@ import { checkIntegrity, APP_LIST_KEY } from './integrity.js';
 export const SWITCH_ENABLED = false;
 export const SOURCE_LOCAL = 'localStorage';
 
-export function createReadSource({ db, storage, mirror, hasLocks = () => true }) {
+export function createReadSource({ db, storage, mirror, hasLocks = () => false }) {
   let active = SOURCE_LOCAL;
 
   // Parses the formal source. Never throws: any failure is returned as data.
