@@ -6,32 +6,33 @@ import {observeAppSync} from '../storage/appStatus.js';
 import {startupCheck} from '../storage/startupCheck.js';
 import {viewModel} from './statusView.js';
 
-export default function SyncStatusPanel(){
+// observe and startup default to the production dependencies, so App renders it with no props. Tests inject their own.
+export default function SyncStatusPanel({observe=observeAppSync,startup=startupCheck}={}){
   const [obs,setObs]=useState(null);
-  const [startup,setStartup]=useState(null);
+  const [startupResult,setStartupResult]=useState(null);
   const [busy,setBusy]=useState(false);
 
   // Subscribe, then read last(): this covers a startup result that already arrived and one that arrives later.
   // Re-checking never re-runs the startup check.
   useEffect(()=>{
-    setStartup(startupCheck.last());
-    return startupCheck.subscribe(setStartup);
-  },[]);
+    setStartupResult(startup.last());
+    return startup.subscribe(setStartupResult);
+  },[startup]);
 
   const check=useCallback(async()=>{
     setBusy(true);
     try{
-      setObs(await observeAppSync());
+      setObs(await observe());
     }catch{
       setObs({activeSource:'localStorage',integrity:{status:'check-failed'},mirror:{},observedAt:new Date().toISOString()});
     }finally{
       setBusy(false);
     }
-  },[]);
+  },[observe]);
 
   useEffect(()=>{check()},[check]);
 
-  const vm=obs?viewModel(obs,startup):null;
+  const vm=obs?viewModel(obs,startupResult):null;
 
   return <div className="install-tip sync-status" data-tone={vm?.tone??'pending'}>
     <RefreshCw/>
