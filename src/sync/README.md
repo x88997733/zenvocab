@@ -43,6 +43,7 @@ Phase 3 尚未包含：切換讀取來源（須等資料確認完整）、把 mi
 狀態依序為：`source-unreadable` > `corrupt` > `incomplete` > `diverged` > `consistent`。
 遷移驗證呼叫 `migration.js` 的 `readSourceStatus`，檢查完成狀態、快照是否存在、結構（唯一的 `{key, value}` 字串陣列）、count、row.digest 與內容摘要。
 - `incomplete`：遷移未完成（`migration-not-complete`），或快照遺失（`snapshot-missing`）。
+- `source-unreadable`：無法解析的 app 清單（`app-list-not-an-array`），或 localStorage 讀取拋出例外（`storage-read-failed`）。讀取例外不會向呼叫端拋出。
 - `corrupt`：結構損毀（`snapshot-malformed`）、count 不符、摘要不符，或鏡像摘要不符。
 - 只有遷移驗證通過、且 localStorage 與鏡像一致時，才回報 `consistent` 與 `eligibleForSwitch: true`。
 - 只讀：不呼叫 `db.commit`，也不寫 storage。已測試。

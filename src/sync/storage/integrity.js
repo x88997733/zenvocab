@@ -25,7 +25,13 @@ export async function checkIntegrity(db, storage) {
   }
 
   // 1. Source: the list the app reads today.
-  const raw = storage.getItem(APP_LIST_KEY);
+  let raw;
+  try {
+    raw = storage.getItem(APP_LIST_KEY);
+  } catch {
+    // A throwing Storage (e.g. security or quota errors) is an unreadable source, never an exception to the caller.
+    return { ...base, status: 'source-unreadable', reason: 'storage-read-failed', eligibleForSwitch: false };
+  }
   let source;
   if (raw === null) {
     source = [];

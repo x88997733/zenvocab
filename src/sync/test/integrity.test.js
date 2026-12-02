@@ -216,9 +216,12 @@ test('legacy snapshot stored under the wrong key (row digest differs): corrupt, 
   const { storage, mirror, db, digest } = await migratedSetup();
   const row = await db.get('legacy_snapshot', digest);
   await db.rawCommit([{ op: 'put', store: 'legacy_snapshot', key: digest, value: { ...row, digest: 'f'.repeat(64) } }]);
+  const g = guard(db, storage);
   const r = await checkIntegrity(db, storage);
   assert.equal(r.status, 'corrupt');
   assert.equal(r.reason, 'snapshot-digest-mismatch');
+  assert.equal(r.eligibleForSwitch, false);
+  g.assertReadOnly();
   await mirror.close(); db.close();
 });
 
@@ -227,7 +230,29 @@ test('corrupt legacy outranks a diverged mirror', async () => {
   storage.setItem(APP_LIST_KEY, JSON.stringify([W('1', 'changed')]));
   const row = await db.get('legacy_snapshot', digest);
   await db.rawCommit([{ op: 'put', store: 'legacy_snapshot', key: digest, value: { ...row, count: 99 } }]);
+  const g = guard(db, storage);
   const r = await checkIntegrity(db, storage);
   assert.equal(r.status, 'corrupt');
+  assert.equal(r.eligibleForSwitch, false);
+  g.assertReadOnly();
+  await mirror.close(); db.close();
+});
+
+test('localStorage getItem throws: source-unreadable with storage-read-failed, resolves instead of rejecting', async () => {
+  const { storage, mirror, db } = await migratedSetup();
+  const throwing = {
+    getItem() { throw new Error('SecurityError: storage access denied'); },
+    setItem() { throw new Error('must not write'); },
+    removeItem() { throw new Error('must not write'); },
+    get writes() { return storage.writes; },
+  };
+  const g = guard(db, throwing);
+  let r;
+  await assert.doesNotReject(async () => { r = await checkIntegrity(db, throwing); });
+  assert.equal(r.status, 'source-unreadable');
+  assert.equal(r.reason, 'storage-read-failed');
+  assert.equal(r.eligibleForSwitch, false);
+  assert.equal(r.switchAllowed, false);
+  g.assertReadOnly();
   await mirror.close(); db.close();
 });
