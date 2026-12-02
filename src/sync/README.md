@@ -1,0 +1,23 @@
+# src/sync — 同步核心（Phase 1，純邏輯）
+
+對應 R3.5（v5.1 同步規格）。本階段只包含純函式核心，**尚未接入 App**：沒有 UI、沒有 Drive、沒有 IndexedDB、沒有行為變更。
+
+| 檔案 | 內容 |
+|---|---|
+| `canon.js` | canonical JSON（§12.1）與同步的 SHA-256（純 JavaScript，不依賴 Node 或瀏覽器的 async crypto） |
+| `ops.js` | 操作格式、deviceId／opId 規則、驗證、legacy 內容身分、§7.G.1 遷移刪除封鎖 |
+| `core.js` | 因果（deviceSeq、vv、lc）、套用條件、fold（§7.C） |
+| `files.js` | 操作檔與 import 檔的驗證：摘要、連續序號、內容衝突、import 檔名格式（`^zenvocab\.import\.[0-9a-f]{32}\.json$`）。以「列表（listing）」為輸入，不直接呼叫 Drive |
+
+測試：`npm test`（`node --test`，不需要新增相依套件）。
+
+測試支援 `test/support/memoryDrive.js` 只存在於測試，不會進入 App。
+
+## 尚未包含（後續階段）
+
+- IndexedDB 持久化與原子交易（對應 Sync Lab 的 replica／store）
+- 身分輪替與雲端確認流程（P0-1、P0-2 的 startup 邏輯）
+- 接入 `src/App.jsx` 與 Drive 讀寫（`src/services/drive.js`）
+- 真實 Google Drive、OAuth、iOS WebKit 的驗證
+
+Phase 1 不替換任何既有功能；既有的整檔同步仍是唯一的運作路徑。
