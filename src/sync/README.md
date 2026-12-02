@@ -25,6 +25,18 @@
 
 測試以 `fake-indexeddb` 執行（dev 依賴），模擬 IDB 規格，**不等於 iOS Safari 實機驗證**。
 
+## Phase 3：快照鏡像（snapshot mode）
+
+| 檔案 | 內容 |
+|---|---|
+| `storage/locks.js` | Web Locks 包裝。沒有 `navigator.locks` 時直接 fail closed。 |
+| `storage/mirror.js` | 每次 `saveEntries` 之後，把整份單字清單以快照寫入 IndexedDB `entries` store。寫入依序排隊，並在 `zenvocab-entries` 鎖內執行。失敗只記錄在 `status()`，不拋給 UI。`read()` 會驗證摘要。 |
+| `src/utils/vocab.js` | `saveEntries` 在 localStorage 寫入成功後才呼叫 mirror，兩邊不會分歧。 |
+
+行為：localStorage 仍是唯一的讀取來源，寫入行為不變；mirror 不寫、不刪 localStorage。第一次儲存時會執行一次 localStorage 複製遷移。Drive 同步仍是整檔覆寫，未改動。
+
+Phase 3 尚未包含：切換讀取來源（須等資料確認完整）、把 mirror 狀態顯示在 UI、iOS Safari 上 Web Locks 的實機驗證、以及 Drive 與 op-log 的接線。
+
 ## Phase 2 尚未包含
 
 - 多分頁互斥（R3.5 §10.4 的 Web Lock）：目前只有單一程序內的佇列。

@@ -9,13 +9,14 @@
 //   ops_quarantine     opId   -> { op, reason }           (un-uploaded ops of retired identities; never uploaded or merged)
 //   meta               key    -> metadata                 (migration status, etc.)
 //   legacy_snapshot    digest -> { digest, entries }      (verbatim copy of the old localStorage values)
+//   entries            'current' -> { list, digest, count, savedAt }  (word-list snapshot mirrored from the app)
 //
-// Schema history: v2 = the four sync stores (Sync Lab). v3 adds meta and legacy_snapshot.
+// Schema history: v2 = the four sync stores (Sync Lab). v3 adds meta and legacy_snapshot. v4 adds entries.
 // Upgrades only ADD missing stores; existing rows are never rewritten or dropped.
 
 export const DB_NAME = 'zenvocab-sync';
-export const STORES = ['device_state', 'ops_inbox', 'ops_pending', 'ops_quarantine', 'meta', 'legacy_snapshot'];
-export const SCHEMA_VERSION = 3;
+export const STORES = ['device_state', 'ops_inbox', 'ops_pending', 'ops_quarantine', 'meta', 'legacy_snapshot', 'entries'];
+export const SCHEMA_VERSION = 4;
 
 export class DbBlockedError extends Error {
   constructor(name) {

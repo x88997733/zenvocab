@@ -9,7 +9,7 @@ const names = (db) => [...db.db.objectStoreNames].sort();
 test('fresh open creates every store', async () => {
   const db = await DeviceDb.open(new IDBFactory(), 'zv');
   assert.deepEqual(names(db), [...STORES].sort());
-  assert.equal(SCHEMA_VERSION, 3);
+  assert.equal(SCHEMA_VERSION, 4);
   db.close();
 });
 
@@ -32,6 +32,26 @@ test('upgrade from the v2 layout keeps existing rows and adds meta and legacy_sn
   const db = await DeviceDb.open(f, 'zv');
   assert.deepEqual(names(db), [...STORES].sort());
   assert.deepEqual(await db.get('device_state', 'self'), { deviceId: 'd1', deviceSeq: 4, lc: 9 }, 'existing row untouched');
+  db.close();
+});
+
+test('upgrade from v3 adds the entries store and keeps existing rows', async () => {
+  const f = new IDBFactory();
+  const v3Stores = ['device_state', 'ops_inbox', 'ops_pending', 'ops_quarantine', 'meta', 'legacy_snapshot'];
+  await new Promise((resolve, reject) => {
+    const req = f.open('zv', 3);
+    req.onupgradeneeded = () => { for (const st of v3Stores) req.result.createObjectStore(st); };
+    req.onsuccess = () => {
+      const tx = req.result.transaction('meta', 'readwrite');
+      tx.objectStore('meta').put({ status: 'complete', digest: 'd' }, 'legacy_migration');
+      tx.oncomplete = () => { req.result.close(); resolve(); };
+      tx.onerror = () => reject(tx.error);
+    };
+    req.onerror = () => reject(req.error);
+  });
+  const db = await DeviceDb.open(f, 'zv');
+  assert.ok(names(db).includes('entries'));
+  assert.deepEqual(await db.get('meta', 'legacy_migration'), { status: 'complete', digest: 'd' });
   db.close();
 });
 
@@ -112,10 +132,10 @@ test('blocked open rejects with DbBlockedError; late success closes its connecti
 
   // A later open at a higher version must not be blocked by that leftover connection.
   let blockedLater = false;
-  const v4 = await within(openRaw(f, 'zv', 4, { onblocked: () => { blockedLater = true; } }));
+  const v5 = await within(openRaw(f, 'zv', 5, { onblocked: () => { blockedLater = true; } }));
   assert.equal(blockedLater, false, 'leftover connection from the blocked request must not block the next upgrade');
-  assert.deepEqual([...v4.objectStoreNames].sort(), [...STORES].sort(), 'additive upgrade completed');
-  v4.close();
+  assert.deepEqual([...v5.objectStoreNames].sort(), [...STORES].sort(), 'additive upgrade completed');
+  v5.close();
 });
 
 test('retry after the blocker closes succeeds and the blocked attempt is not treated as success', async () => {
