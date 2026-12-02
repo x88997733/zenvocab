@@ -17,7 +17,8 @@ const MIGRATION = {
 
 const count = (n) => (n === null || n === undefined ? '—' : String(n));
 
-export function viewModel(obs = {}) {
+// startup: the last startup check result ({ status, at }) or null. Shown as the last row.
+export function viewModel(obs = {}, startup = null) {
   const integ = INTEGRITY[obs.integrity?.status] ?? { text: '未知狀態', tone: 'error' };
   const m = obs.mirror ?? {};
   const writeText = MIRROR_WRITE[m.state] ?? '未知';
@@ -28,6 +29,9 @@ export function viewModel(obs = {}) {
     ['鏡像寫入', m.state === 'error' && m.lastError ? `${writeText}：${m.lastError}` : writeText],
     ['遷移狀態', MIGRATION[m.migration] ?? '未執行'],
     ['最後檢查', obs.observedAt ? new Date(obs.observedAt).toLocaleString('zh-TW') : '—'],
+    ['啟動檢查', startup
+      ? `${INTEGRITY[startup.status]?.text ?? startup.status} · ${startup.at ? new Date(startup.at).toLocaleString('zh-TW') : '—'}`
+      : '本次開啟尚未完成'],
   ];
   return { headline: integ.text, tone: integ.tone, rows };
 }

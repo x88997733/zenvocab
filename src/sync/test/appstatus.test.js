@@ -152,3 +152,11 @@ test('diverged text makes no promise of automatic repair', () => {
   assert.equal(v.headline, '本機與鏡像資料尚未一致');
   assert.doesNotMatch(v.headline, /自動/);
 });
+
+test('viewModel: the startup row shows pending before a check, then the recorded result', () => {
+  const before = viewModel({ integrity: { status: 'consistent' }, mirror: {} }, null);
+  assert.equal(before.rows[6][0], '啟動檢查');
+  assert.equal(before.rows[6][1], '本次開啟尚未完成');
+  const after = viewModel({ integrity: { status: 'consistent' }, mirror: {} }, { status: 'diverged', at: '2026-12-03T00:00:00Z' });
+  assert.match(after.rows[6][1], /^本機與鏡像資料尚未一致 · /);
+});

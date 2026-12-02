@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useState} from 'react';
 import {RefreshCw} from 'lucide-react';
 import {observeAppSync} from '../storage/appStatus.js';
+import {startupCheck} from '../storage/startupCheck.js';
 import {viewModel} from './statusView.js';
 
 export default function SyncStatusPanel(){
@@ -11,7 +12,7 @@ export default function SyncStatusPanel(){
   const check=useCallback(async()=>{
     setBusy(true);
     try{
-      setVm(viewModel(await observeAppSync()));
+      setVm(viewModel(await observeAppSync(), startupCheck.last()));
     }catch{
       setVm(viewModel({activeSource:'localStorage',integrity:{status:'check-failed'},mirror:{},observedAt:new Date().toISOString()}));
     }finally{
