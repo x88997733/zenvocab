@@ -58,6 +58,7 @@ Phase 3 尚未包含：切換讀取來源（須等資料確認完整）、把 mi
 - `readFormal()`：解析 `zen_vocab_v5`，失敗以資料形式回傳（`app-list-not-json`、`app-list-not-an-array`、`storage-read-failed`），不拋出。
 - `preSwitchCheck()`：先 flush mirror，再列出阻擋項（`web-locks-unavailable`、`mirror-error`、`integrity-<status>`）。`allowed = criteriaMet && switchEnabled`，目前恆為 `false`。
 - `reconcile()`：只在 localStorage 可讀、且鏡像為 `diverged` 或缺失時，重建 IDB 鏡像。**不寫 localStorage，不刪任何列。** `corrupt` 鏡像不會被自動覆寫，只回報，以保留證據。
+  `repaired` 只有在寫入被嘗試、Web Locks 可用、鏡像狀態為 ok，且寫入後完整性結果為 `consistent` 時才為 `true`；`after` 永遠取自 `checkIntegrity`。
 - `observe()`：唯讀，不拋出。回報切換狀態、鏡像狀態、遷移狀態與完整性結果。
 
 App 的 `loadEntries` 仍會合併所有歷史鍵，本階段沒有改動；`readFormal` 只讀 `zen_vocab_v5`，與完整性檢查的定義一致。

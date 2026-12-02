@@ -186,3 +186,41 @@ test('observe never rejects when localStorage getItem throws', async () => {
   assert.equal(o.integrity.reason, 'storage-read-failed');
   await mirror.close(); db.close();
 });
+
+test('reconcile without Web Locks: no attempt, repaired false, after stays diverged (not consistent)', async () => {
+  const { mirror, db, storage } = await setup();
+  await appSave(storage, mirror, [W('1', 'apple')]);
+  storage.setItem(APP_LIST_KEY, JSON.stringify([W('1', 'apple'), W('2', 'pear')])); // unmirrored edit
+  const noLocks = createReadSource({ db, storage, mirror, hasLocks: () => false });
+  const writesBefore = storage.writes;
+  const r = await noLocks.reconcile();
+  assert.equal(r.attempted, false);
+  assert.equal(r.repaired, false);
+  assert.equal(r.before, 'diverged');
+  assert.equal(r.after, 'diverged', 'after reflects the real check, not a false consistent');
+  assert.equal((await db.get('entries', 'current')).list.length, 1, 'mirror unchanged');
+  assert.equal(storage.writes, writesBefore, 'localStorage untouched');
+  await mirror.close(); db.close();
+});
+
+test('reconcile when the mirror write fails: repaired false, after diverged, error reported', async () => {
+  const { mirror, db, storage } = await setup();
+  await appSave(storage, mirror, [W('1', 'apple')]);
+  storage.setItem(APP_LIST_KEY, JSON.stringify([W('1', 'apple'), W('2', 'pear')])); // unmirrored edit
+  // Share the same database, but make every write to the entries store fail.
+  const orig = db.commit.bind(db);
+  db.commit = (writes, opts) =>
+    writes.some((w) => w.store === 'entries') ? Promise.reject(new Error('disk full')) : orig(writes, opts);
+  const failingMirror = createEntriesMirror({ openDb: () => Promise.resolve(db), locks: () => new FakeLocks(), storage });
+  const ro = createReadSource({ db, storage, mirror: failingMirror, hasLocks: () => true });
+  const writesBefore = storage.writes;
+  const r = await ro.reconcile();
+  assert.equal(r.attempted, true);
+  assert.equal(r.repaired, false);
+  assert.equal(r.mirrorState, 'error');
+  assert.match(r.mirrorError, /disk full/);
+  assert.equal(r.after, 'diverged', 'after reflects the real check, not a false consistent');
+  assert.notEqual(r.after, 'consistent');
+  assert.equal(storage.writes, writesBefore, 'localStorage untouched');
+  await failingMirror.close(); db.close();
+});

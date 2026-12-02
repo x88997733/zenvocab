@@ -67,22 +67,31 @@ export function createReadSource({ db, storage, mirror, hasLocks = () => true })
     async reconcile() {
       await mirror.flush();
       const before = await checkIntegrity(db, storage);
-      let repaired = false;
+      let attempted = false;
       const mirrorMissing = before.status === 'incomplete' && before.reason === 'mirror-missing';
-      if (before.status === 'diverged' || mirrorMissing) {
+      // Without Web Locks the mirror cannot write safely, so no attempt is made.
+      if ((before.status === 'diverged' || mirrorMissing) && hasLocks()) {
         const formal = readFormal();
         if (formal.ok) {
+          // mirror.save() records failures in its status instead of rejecting, so the outcome is verified below.
           await mirror.save(formal.list);
           await mirror.flush();
-          repaired = true;
+          attempted = true;
         }
       }
+      // `after` is always the real integrity result. `repaired` is true only when the write was attempted,
+      // the mirror reports success, and the verified state is consistent.
       const after = await checkIntegrity(db, storage);
+      const mirrorState = mirror.status().state;
+      const repaired = attempted && mirrorState === 'ok' && after.status === 'consistent';
       return {
         repaired,
+        attempted,
         before: before.status,
         after: after.status,
         reason: after.reason ?? null,
+        mirrorState,
+        mirrorError: attempted && mirrorState === 'error' ? mirror.status().lastError : null,
       };
     },
 
