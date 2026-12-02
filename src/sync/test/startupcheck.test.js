@@ -77,3 +77,57 @@ test('two instances do not share their run result', async () => {
   assert.equal((await a.run()).status, 'consistent', 'a second call on a returns a');
   assert.equal((await b.run()).status, 'diverged', 'a second call on b returns b');
 });
+
+// ---- race: the panel observes before the startup check completes ----
+
+test('race: startup completes after the panel observed; a subscriber still gets the final result', async () => {
+  // The startup observation is held open until the test releases it.
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const check = createStartupCheck({
+    observe: async () => { await gate; return { integrity: { status: 'consistent' } }; },
+    log: quietLog(),
+  });
+  check.run(); // startup check starts and is still pending
+
+  // The panel mounts now: it reads last() (not ready yet) and subscribes.
+  const panelSeen = [];
+  panelSeen.push(check.last());
+  const off = check.subscribe((r) => panelSeen.push(r));
+  assert.equal(panelSeen[0], null, 'panel sees no startup result yet');
+
+  // The panel's own observation finishes first; then the startup check completes.
+  release();
+  await check.run();
+
+  const final = panelSeen[panelSeen.length - 1];
+  assert.equal(final.status, 'consistent', 'panel receives the final startup result');
+  assert.equal(check.last().status, 'consistent');
+  off();
+});
+
+test('race: startup completed before the panel mounted; the panel reads it from last()', async () => {
+  const check = createStartupCheck({ observe: async () => ({ integrity: { status: 'diverged' } }), log: quietLog() });
+  await check.run();
+  assert.equal(check.last().status, 'diverged');
+});
+
+test('unsubscribed listeners receive nothing, and a throwing listener does not block others', async () => {
+  const check = createStartupCheck({ observe: async () => ({ integrity: { status: 'consistent' } }), log: quietLog() });
+  const got = [];
+  const off = check.subscribe(() => got.push('removed'));
+  off();
+  check.subscribe(() => { throw new Error('listener boom'); });
+  check.subscribe((r) => got.push(r.status));
+  await check.run();
+  assert.deepEqual(got, ['consistent']);
+});
+
+test('the startup observation still runs only once with subscribers attached', async () => {
+  let observed = 0;
+  const check = createStartupCheck({ observe: async () => { observed++; return { integrity: { status: 'consistent' } }; }, log: quietLog() });
+  check.subscribe(() => {});
+  await check.run();
+  await check.run();
+  assert.equal(observed, 1);
+});

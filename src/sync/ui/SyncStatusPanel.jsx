@@ -1,4 +1,5 @@
 // Read-only sync status panel (phase 6). The only action is re-checking. It performs no repair and no write.
+// Startup results are subscribed to, not sampled once: the panel shows the final result whichever finishes first.
 import {useCallback,useEffect,useState} from 'react';
 import {RefreshCw} from 'lucide-react';
 import {observeAppSync} from '../storage/appStatus.js';
@@ -6,21 +7,31 @@ import {startupCheck} from '../storage/startupCheck.js';
 import {viewModel} from './statusView.js';
 
 export default function SyncStatusPanel(){
-  const [vm,setVm]=useState(null);
+  const [obs,setObs]=useState(null);
+  const [startup,setStartup]=useState(null);
   const [busy,setBusy]=useState(false);
+
+  // Subscribe, then read last(): this covers a startup result that already arrived and one that arrives later.
+  // Re-checking never re-runs the startup check.
+  useEffect(()=>{
+    setStartup(startupCheck.last());
+    return startupCheck.subscribe(setStartup);
+  },[]);
 
   const check=useCallback(async()=>{
     setBusy(true);
     try{
-      setVm(viewModel(await observeAppSync(), startupCheck.last()));
+      setObs(await observeAppSync());
     }catch{
-      setVm(viewModel({activeSource:'localStorage',integrity:{status:'check-failed'},mirror:{},observedAt:new Date().toISOString()}));
+      setObs({activeSource:'localStorage',integrity:{status:'check-failed'},mirror:{},observedAt:new Date().toISOString()});
     }finally{
       setBusy(false);
     }
   },[]);
 
   useEffect(()=>{check()},[check]);
+
+  const vm=obs?viewModel(obs,startup):null;
 
   return <div className="install-tip sync-status" data-tone={vm?.tone??'pending'}>
     <RefreshCw/>
