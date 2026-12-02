@@ -20,3 +20,14 @@ export const legacyUpsert = (wordId, text) =>
 // Deliver ops to a pure device, returning result.
 export const deliver = (d, ops, opts) => receive(d, ops, opts);
 export { settle, fold, visibleWords, markUploaded, receive, createLocal, newDevice, makeLegacyOp };
+
+// One in-memory cloud per IDBFactory, so every open of the same "device" sees the same Drive stand-in.
+import { Replica } from '../src/replica.js';
+import { Cloud } from '../src/cloud.js';
+const CLOUDS = new WeakMap();
+export const cloudFor = (factory) => {
+  if (!CLOUDS.has(factory)) CLOUDS.set(factory, new Cloud());
+  return CLOUDS.get(factory);
+};
+export const openR = (factory, name = 'zv', extra = {}) =>
+  Replica.open(factory, name, { cloud: cloudFor(factory), ...extra });

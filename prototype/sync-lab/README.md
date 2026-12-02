@@ -48,7 +48,8 @@ npm test
 | `test/migration.test.js` | 6 | 全數通過 |
 | `test/idb.test.js` | 11 | 全數通過 |
 | `test/identity.test.js` | 13 | 全數通過（身分輪替與未上傳操作隔離） |
-| **合計** | **75** | **75 通過、0 失敗** |
+| `test/cloud-recovery.test.js` | 18 | 全數通過（雲端感知輪替 CR-01–CR-11；deviceId 唯一性 UU-01–UU-07） |
+| **合計** | **93** | **93 通過、0 失敗** |
 
 重點測試的輸入、預期與實際：
 
@@ -68,12 +69,33 @@ npm test
 
 ## 身分輪替與未上傳操作（R3.5 §7.B、§7.K）
 
-- `device_state` 遺失時：輪替為新 UUIDv4，deviceSeq 從 0 開始（新操作為 1、`vv = {}`）。
-- 舊的未上傳操作（`ops_pending`）**不會**被當作新身分的操作：它們在同一交易中從 `ops_pending` 與 `ops_inbox` 移除，寫入 `ops_quarantine`（key 為 opId，附 reason `identity-rotated` 或 `foreign-pending`）。
-- 隔離的操作不上傳、不合併、不由程式刪除。它們不在 applied 集合中，因此不會進入新操作的 `vv`。否則其他裝置永遠不會收到這些操作，新操作會一直等待。
-- 已上傳的舊操作仍保留在 applied 集合中。
-- 使用者可見的影響：未上傳舊操作所寫的單字，在本機不再顯示（資料仍保留於 `ops_quarantine`）。復原政策尚未決定。
-- 重新開啟正常資料庫時，identity、deviceSeq、lc、pending、inbox 均不變（T-ID-07）。
+啟動流程只在確認雲端狀態後才寫入。雲端為記憶體替身（`Cloud`），不連接真實 Drive。
+
+**待處理 pending 操作的分類**（依 deviceId 分組，逐筆比對雲端 `view`）：
+
+| 雲端狀態 | 判定 | 處理 |
+|---|---|---|
+| 雲端有相同 seq、相同 opId、相同 canonical 內容 | 已上傳（確認） | 移出 `ops_pending`，保留在 applied set，單字仍可見 |
+| 雲端 max seq 可靠，且該筆 seq > max | 未上傳（確認） | 移入 `ops_quarantine`，移出 applied set，不上傳、不合併、不刪除 |
+| 雲端有相同 seq 但內容不同 | 衝突 | **halt**，不覆寫 |
+| 雲端 listing 失敗或不完整 | 未知 | **halt** |
+| 雲端檔案驗證失敗、檔名與內容不符、deviceId 不符 | 未知 | **halt** |
+| 雲端序號不連續（gap） | 未知 | **halt** |
+| 沒有提供 cloud | 無法判斷 | **halt**（`no-cloud`） |
+
+`view()` 只有在所有檔案都通過驗證、序號 1..max 連續、且同一 seq 內容一致時才回報 reliable。
+
+**halt 的效果**：不寫入任何 store（不寫 device_state、不移動 pending、不寫 quarantine）；副本為 fail-closed，`createOp` 會拋出 `halted: <reason>`；`recovery()` 回傳 reason 與 detail。之後雲端狀態恢復，重新開啟即可繼續（CR-04、CR-06）。
+
+**新 deviceId 唯一性**（UU-01–UU-07）：
+- 使用 `opts.newDeviceId`（測試注入）或 `randomUUID()` 產生候選 UUIDv4。
+- 每個候選都會以 `cloud.listDeviceFiles(id)` 查詢。listing 不可靠 → halt（`uniqueness-unverified`），**不會**假設唯一。有任一檔案 → 視為已佔用，重新產生。
+- 最多 `maxUuidAttempts`（預設 8）次；超過 → halt（`uniqueness-retry-exhausted`）。
+- 只有 listing 可靠且為零檔案的候選會被採用，因此最後使用的 deviceId 在雲端查詢時已確認沒有操作檔。
+
+**已知限制**：查詢與第一次上傳之間仍有競態（實務上 UUIDv4 碰撞機率極低，本原型不處理）。
+
+**正常開啟**（device_state 存在、無外來 pending）：不查雲端，identity、deviceSeq、lc、pending、inbox、quarantine 均不變（T-ID-07）。
 
 ## 限制與未驗證風險
 
@@ -84,7 +106,8 @@ npm test
 5. **Retry-After、OAuth、SSRF、Gemini、Upstash 均未在本原型中測試**，不在本次範圍。
 6. **未檢驗 §21.3 的 IANA 特殊用途位址清單**（Q-14 仍未驗證）。
 7. 通過測試不代表整體架構安全。
-8. **隔離的操作可能其實已上傳**（上傳成功但 `markUploaded` 前崩潰）。本原型未實作 R3.5 §7.B 要求的「啟動時列舉雲端 `zenvocab.ops.{deviceId}.*` 取得最大 seq」檢查，因此無法區分。
+8. **雲端感知僅適用於 rotation 與外來 pending 的啟動路徑**。正常開啟（device_state 存在）且 pending 為本裝置操作時，不查雲端；若「上傳成功但 `markUploaded` 前崩潰」發生在這條路徑，pending 會保留到下一次上傳（同名同內容檔案會被去重），但本原型不會自動標記為已上傳。
+8b. **無法辨識本裝置的已輪替身分**：applied 集合中已 markUploaded、但雲端不存在的舊操作，目前不會被偵測（inbox 不記錄來源）。這可能使其他裝置無法套用新操作。
 9. 隔離的單字在本機消失，但尚無復原 UI 或復原政策（需審查決定）。
 
 ## iOS 真機測試計畫（待辦，本次未執行）
