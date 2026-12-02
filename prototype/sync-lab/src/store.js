@@ -1,11 +1,13 @@
 // Minimal IndexedDB wrapper over fake-indexeddb (real IDB semantics in Node, not iOS).
 // Writes for one commit go in ONE readwrite transaction across all touched stores.
-export const STORES = ['device_state', 'ops_inbox', 'ops_pending'];
+// ops_quarantine (schema v2): unuploaded ops that belong to a retired deviceId. Never uploaded, never deleted by code.
+export const STORES = ['device_state', 'ops_inbox', 'ops_pending', 'ops_quarantine'];
+export const SCHEMA_VERSION = 2;
 
 export class DeviceDb {
   static open(factory, name = 'zv-device') {
     return new Promise((resolve, reject) => {
-      const req = factory.open(name, 1);
+      const req = factory.open(name, SCHEMA_VERSION);
       req.onupgradeneeded = () => {
         const db = req.result;
         for (const s of STORES) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s);

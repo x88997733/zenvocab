@@ -11,6 +11,7 @@ function cloneDev(dev) {
     state: { ...dev.state },
     inbox: new Map([...dev.inbox].map(([k, e]) => [k, { op: e.op, state: e.state }])),
     pending: new Map(dev.pending),
+    quarantine: new Map(dev.quarantine),
     rejected: [],
     warnings: [...dev.warnings],
   };
@@ -46,36 +47,65 @@ export class Replica {
     this.failClosed = false;
   }
 
+  // Startup rules for ops_pending (R3.5 §7.B, §7.K):
+  // - ops_pending may hold only the current deviceId's un-uploaded ops, keyed by deviceSeq.
+  // - Any pending op whose deviceId is not the current one is MOVED to ops_quarantine (keyed by opId),
+  //   in the same transaction that writes device_state. It is never uploaded under the new identity,
+  //   never merged into the new deviceSeq sequence, and never deleted by code.
+  // - device_state missing -> identity rotated; every existing pending op belongs to the retired id,
+  //   so all of them are quarantined (reason "identity-rotated").
   static async open(factory, name, opts = {}) {
     const db = await DeviceDb.open(factory, name);
     const stateRow = await db.get('device_state', 'self');
     const inboxRows = await db.getAllEntries('ops_inbox');
     const pendingRows = await db.getAllEntries('ops_pending');
+    const quarantineRows = await db.getAllEntries('ops_quarantine');
     const dev = newDevice(randomUUID());
     dev.inbox = new Map(inboxRows.map((r) => [r.key, { op: r.value.op, state: r.value.state }]));
-    dev.pending = new Map(pendingRows.map((r) => [r.key, r.value]));
+    dev.quarantine = new Map(quarantineRows.map((r) => [r.key, r.value]));
     const maxLc = Math.max(0, ...[...dev.inbox.values()].map((e) => e.op.lc));
+    const moves = []; // { key, op, reason }
+    dev.pending = new Map();
     if (stateRow) {
       dev.state = { ...stateRow };
       if (dev.state.lc < maxLc) {
         dev.warnings.push(`lc repaired upward ${dev.state.lc} -> ${maxLc}`);
         dev.state.lc = maxLc;
       }
+      for (const r of pendingRows) {
+        if (r.value.deviceId === dev.state.deviceId) dev.pending.set(r.key, r.value);
+        else moves.push({ key: r.key, op: r.value, reason: 'foreign-pending' });
+      }
     } else {
       // §7.B / §21.8A: device_state lost -> rotate identity, lc rebuilt from known ops.
       dev.state = { deviceId: randomUUID(), deviceSeq: 0, lc: maxLc };
-      dev.warnings.push('device_state missing: identity rotated');
+      for (const r of pendingRows) moves.push({ key: r.key, op: r.value, reason: 'identity-rotated' });
+      dev.warnings.push(
+        `device_state missing: identity rotated; ${moves.length} un-uploaded op(s) of the retired deviceId quarantined (removed from applied set, never uploaded or merged)`,
+      );
     }
+    // Quarantined ops also leave the applied set (ops_inbox). Otherwise new ops would carry them in vv,
+    // and other devices, which never receive unuploaded ops, would wait on them forever.
+    const quarantineWrites = [];
+    for (const m of moves) {
+      dev.quarantine.set(m.op.opId, { op: m.op, reason: m.reason });
+      dev.inbox.delete(m.op.opId);
+      quarantineWrites.push({ op: 'delete', store: 'ops_pending', key: m.key });
+      quarantineWrites.push({ op: 'delete', store: 'ops_inbox', key: m.op.opId });
+      quarantineWrites.push({ op: 'put', store: 'ops_quarantine', key: m.op.opId, value: { op: m.op, reason: m.reason } });
+    }
+    if (moves.length && stateRow) dev.warnings.push(`${moves.length} foreign pending op(s) quarantined and removed from applied set (deviceId mismatch)`);
     settle(dev);
     const own = computeV(dev.inbox)[dev.state.deviceId] ?? 0;
     const failClosed = dev.state.deviceSeq > 0 && own !== dev.state.deviceSeq;
     if (failClosed) dev.warnings.push('INVARIANT: V_local[own] != deviceSeq; writes disabled (fail-closed, prototype assumption)');
     const r = new Replica(db, dev, opts);
     r.failClosed = failClosed;
-    await db.commit(diffWrites(
+    const stateWrites = diffWrites(
       { state: stateRow ?? null, inbox: new Map(), pending: new Map() },
       { state: dev.state, inbox: new Map(), pending: new Map() },
-    ).filter((w) => w.store === 'device_state'));
+    ).filter((w) => w.store === 'device_state');
+    await db.commit([...stateWrites, ...quarantineWrites], { abortAfter: opts.openAbortAfter });
     return r;
   }
 
@@ -107,6 +137,13 @@ export class Replica {
 
   pendingOps() {
     return [...this.dev.pending.values()].sort((a, b) => a.deviceSeq - b.deviceSeq);
+  }
+
+  // Un-uploaded ops of retired identities. Read-only report; never uploaded by this prototype.
+  quarantined() {
+    return [...this.dev.quarantine.values()]
+      .map(({ op, reason }) => ({ opId: op.opId, deviceId: op.deviceId, deviceSeq: op.deviceSeq, wordId: op.wordId, reason }))
+      .sort((a, b) => (a.deviceId < b.deviceId ? -1 : a.deviceId > b.deviceId ? 1 : a.deviceSeq - b.deviceSeq));
   }
 
   state() {

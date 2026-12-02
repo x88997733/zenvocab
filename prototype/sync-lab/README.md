@@ -22,8 +22,8 @@
 | `src/ops.js` | 操作建立與驗證：真實裝置 op（UUIDv4）、legacy op（`legacy:` 身分）、opId 決定性推導、§7.G.1 遷移刪除封鎖 |
 | `src/core.js` | 純函式核心：`newDevice`、`createLocal`、`receive`、`settle`、`computeV`、`dominates`、`fold`、`visibleWords`、`markUploaded` |
 | `src/cloud.js` | 雲端替身：device 檔（contiguous seq）、import 檔（md5 命名）、`Cloud.put` 去重與碰撞偵測 |
-| `src/store.js` | IndexedDB 封裝（`zv-device`，stores：`device_state`、`ops_inbox`、`ops_pending`），單一 readwrite 交易，`abortAfter` 失敗注入 |
-| `src/replica.js` | 持久化副本：開啟時修復 lc（只往上）、identity 遺失時輪替並警告、命令佇列序列化、commit 原子化 |
+| `src/store.js` | IndexedDB 封裝（`zv-device`，schema v2；stores：`device_state`、`ops_inbox`、`ops_pending`、`ops_quarantine`），單一 readwrite 交易，`abortAfter` 失敗注入 |
+| `src/replica.js` | 持久化副本：開啟時修復 lc（只往上）；identity 遺失時輪替，舊的未上傳操作移入 `ops_quarantine` 並移出 applied 集合；`ops_pending` 只能包含目前 deviceId 的操作，外來操作同樣隔離；命令佇列序列化；commit 原子化 |
 
 ## 執行方式
 
@@ -47,7 +47,8 @@ npm test
 | `test/sync.test.js` | 7 | 全數通過 |
 | `test/migration.test.js` | 6 | 全數通過 |
 | `test/idb.test.js` | 11 | 全數通過 |
-| **合計** | **62** | **62 通過、0 失敗** |
+| `test/identity.test.js` | 13 | 全數通過（身分輪替與未上傳操作隔離） |
+| **合計** | **75** | **75 通過、0 失敗** |
 
 重點測試的輸入、預期與實際：
 
@@ -65,6 +66,15 @@ npm test
 - `idb.test.js` 的「invariant 違反時 fail-closed 拒絕寫入」：原型的假設，R3.5 規格未明定此行為。
 - `idb.test.js` 的「device_state 遺失時輪替身分」與「lc 開啟時只往上修復」：依 R3.5 §7.B 的文字推導，但輪替後的 UX 與警告文字屬原型實作細節。
 
+## 身分輪替與未上傳操作（R3.5 §7.B、§7.K）
+
+- `device_state` 遺失時：輪替為新 UUIDv4，deviceSeq 從 0 開始（新操作為 1、`vv = {}`）。
+- 舊的未上傳操作（`ops_pending`）**不會**被當作新身分的操作：它們在同一交易中從 `ops_pending` 與 `ops_inbox` 移除，寫入 `ops_quarantine`（key 為 opId，附 reason `identity-rotated` 或 `foreign-pending`）。
+- 隔離的操作不上傳、不合併、不由程式刪除。它們不在 applied 集合中，因此不會進入新操作的 `vv`。否則其他裝置永遠不會收到這些操作，新操作會一直等待。
+- 已上傳的舊操作仍保留在 applied 集合中。
+- 使用者可見的影響：未上傳舊操作所寫的單字，在本機不再顯示（資料仍保留於 `ops_quarantine`）。復原政策尚未決定。
+- 重新開啟正常資料庫時，identity、deviceSeq、lc、pending、inbox 均不變（T-ID-07）。
+
 ## 限制與未驗證風險
 
 1. **fake-indexeddb 不等於 Safari / iOS WebKit**。本測試不能證明 iOS 上的交易語意、配額、背景終止行為。
@@ -74,6 +84,8 @@ npm test
 5. **Retry-After、OAuth、SSRF、Gemini、Upstash 均未在本原型中測試**，不在本次範圍。
 6. **未檢驗 §21.3 的 IANA 特殊用途位址清單**（Q-14 仍未驗證）。
 7. 通過測試不代表整體架構安全。
+8. **隔離的操作可能其實已上傳**（上傳成功但 `markUploaded` 前崩潰）。本原型未實作 R3.5 §7.B 要求的「啟動時列舉雲端 `zenvocab.ops.{deviceId}.*` 取得最大 seq」檢查，因此無法區分。
+9. 隔離的單字在本機消失，但尚無復原 UI 或復原政策（需審查決定）。
 
 ## iOS 真機測試計畫（待辦，本次未執行）
 
