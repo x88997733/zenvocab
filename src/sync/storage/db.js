@@ -26,21 +26,37 @@ export class DbBlockedError extends Error {
 
 export class DeviceDb {
   // factory: an IDBFactory (globalThis.indexedDB in the app, fake-indexeddb in tests).
+  //
+  // Settlement rules:
+  //  - The returned promise settles exactly once (first of: success, error, blocked).
+  //  - onblocked settles it with DbBlockedError. The IDB request stays pending until the blocking
+  //    connections close, so a late onsuccess is still possible. A late success is NOT a success for
+  //    the caller: its connection is closed immediately, so it cannot block later schema upgrades.
+  //  - A late upgrade (onupgradeneeded after blocked) is allowed to finish. It only adds empty stores
+  //    (additive, idempotent), so completing it cannot change data; the connection is closed afterwards.
   static open(factory, name = DB_NAME) {
     if (!factory) return Promise.reject(new Error('indexeddb-unavailable: fail-closed, sync cannot persist'));
     return new Promise((resolve, reject) => {
+      let settled = false;
+      const settleResolve = (db) => { if (!settled) { settled = true; resolve(db); } };
+      const settleReject = (err) => { if (!settled) { settled = true; reject(err); } };
       const req = factory.open(name, SCHEMA_VERSION);
       req.onupgradeneeded = () => {
         const db = req.result;
         for (const s of STORES) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s);
       };
-      req.onblocked = () => reject(new DbBlockedError(name));
-      req.onerror = (ev) => { ev.preventDefault?.(); reject(req.error); };
+      req.onblocked = () => settleReject(new DbBlockedError(name));
+      req.onerror = (ev) => { ev.preventDefault?.(); settleReject(req.error); };
       req.onsuccess = () => {
         const db = req.result;
+        if (settled) {
+          // Blocked (or already failed) before this success: release the connection now.
+          db.close();
+          return;
+        }
         // Another tab wants to upgrade: release our connection so it can proceed.
         db.onversionchange = () => db.close();
-        resolve(new DeviceDb(db));
+        settleResolve(new DeviceDb(db));
       };
     });
   }

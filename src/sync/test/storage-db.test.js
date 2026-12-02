@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { IDBFactory } from 'fake-indexeddb';
-import { DeviceDb, STORES, SCHEMA_VERSION } from '../storage/db.js';
+import { DeviceDb, DbBlockedError, STORES, SCHEMA_VERSION } from '../storage/db.js';
 
 const names = (db) => [...db.db.objectStoreNames].sort();
 
@@ -79,4 +79,52 @@ test('unknown store is refused before any write', async () => {
 
 test('missing IndexedDB factory fails closed', async () => {
   await assert.rejects(DeviceDb.open(undefined, 'zv'), /indexeddb-unavailable/);
+});
+
+// ---- blocked-open lifecycle (real blocker connection, fake-indexeddb) ----
+
+// Fails the test instead of hanging when an IDB request never settles.
+const within = (p, ms = 2000, msg = 'request never settled (still blocked)') => {
+  let timer;
+  const t = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(msg)), ms); });
+  return Promise.race([p, t]).finally(() => clearTimeout(timer));
+};
+
+// Raw open that reports blocked and never closes its own connection unless asked to.
+const openRaw = (f, name, version, { onblocked } = {}) => new Promise((resolve, reject) => {
+  const req = f.open(name, version);
+  req.onblocked = () => onblocked?.();
+  req.onsuccess = () => resolve(req.result);
+  req.onerror = () => reject(req.error);
+});
+
+// A v2 database whose connection ignores versionchange, so any upgrade is blocked.
+const blockerAtV2 = async (f) => openRaw(f, 'zv', 2);
+
+test('blocked open rejects with DbBlockedError; late success closes its connection; later upgrade is not blocked', async () => {
+  const f = new IDBFactory();
+  const blocker = await blockerAtV2(f);
+  // The open needs an upgrade (v2 -> v3) and the blocker does not close: onblocked must surface to the caller.
+  await assert.rejects(within(DeviceDb.open(f, 'zv')), DbBlockedError);
+
+  // Release the blocker. The abandoned request now succeeds in the background and must close itself.
+  blocker.close();
+
+  // A later open at a higher version must not be blocked by that leftover connection.
+  let blockedLater = false;
+  const v4 = await within(openRaw(f, 'zv', 4, { onblocked: () => { blockedLater = true; } }));
+  assert.equal(blockedLater, false, 'leftover connection from the blocked request must not block the next upgrade');
+  assert.deepEqual([...v4.objectStoreNames].sort(), [...STORES].sort(), 'additive upgrade completed');
+  v4.close();
+});
+
+test('retry after the blocker closes succeeds and the blocked attempt is not treated as success', async () => {
+  const f = new IDBFactory();
+  const blocker = await blockerAtV2(f);
+  await assert.rejects(within(DeviceDb.open(f, 'zv')), DbBlockedError);
+  blocker.close();
+  const db = await within(DeviceDb.open(f, 'zv'));
+  assert.ok(db instanceof DeviceDb);
+  assert.deepEqual(names(db), [...STORES].sort());
+  db.close();
 });

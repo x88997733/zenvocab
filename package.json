@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test src/sync/test/*.test.js"
+    "test": "node --test --test-force-exit src/sync/test/*.test.js"
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",

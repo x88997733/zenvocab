@@ -21,6 +21,8 @@
 | `storage/replica.js` | 沿用 Sync Lab 已驗證的 replica：startup reconciliation、identity rotation、quarantine、fail-closed。寫入全部經過單一 transaction。 |
 | `storage/migration.js` | localStorage → IndexedDB 的**只讀複製**。複製所有鍵，以內容摘要去重，複製後重新驗證，來源不變才標記完成。`readSourceStatus()` 只回報是否可切換讀取來源，本階段不切換。 |
 
+`DeviceDb.open()` 的 blocked 行為：`onblocked` 會以 `DbBlockedError` 結束 Promise（只結束一次）。之後才成功的連線會立即關閉，不會阻擋後續的 schema 升級。測試以真實的阻擋連線模擬這個情境。`npm test` 使用 `--test-force-exit`，讓測試失敗時進程仍能結束。
+
 測試以 `fake-indexeddb` 執行（dev 依賴），模擬 IDB 規格，**不等於 iOS Safari 實機驗證**。
 
 ## Phase 2 尚未包含
