@@ -8,7 +8,8 @@
 
 | 文件 | 狀態 | 說明 |
 |---|---|---|
-| `docs/planning/v5.1/spec-r3.4-2026-12-02.md`（本文件） | 草案，現行 | 取代 R3.3 |
+| `docs/planning/v5.1/spec-r3.5-2026-12-02.md`（本文件） | 草案，現行 | 取代 R3.4；第五輪最小修正見 §21.8A |
+| `docs/planning/v5.1/spec-r3.4-2026-12-02.md` | 歷史版本，保留 | 已被 R3.5 取代，不刪除 |
 | `docs/planning/v5.1/spec-r3.3-2026-12-02.md` | 歷史版本，保留 | 被取代，不刪除。其中 §7.1 至 §7.3 的 rev 與 updatedAt 排序規則已被本文件更正（見 §1） |
 | `docs/planning/v5.1/spec-r3.2-2026-12-02.md`、`spec-r3.1-…`、`spec-r3-…`、`spec-r2-…` | 歷史版本，保留 | 已被取代 |
 | `docs/planning/v5.1/inventory-2026-12-02.md` | 事實依據，保留 | 本次另以 repo 原始碼補查（見 §3） |
@@ -478,10 +479,12 @@ R3.3 §7.1 的模擬結果仍然成立：方案 A（整份覆寫）會永久遺�
 **現況**：既有 `zenvocab.json` 與 localStorage 的單字沒有 `rev` 或 `deviceId`（§3.2）。
 
 **初始版本**
-- 第一個升級的裝置讀取既有資料，為每筆單字建立 `import` 操作，`lc = 0`，`vv = {}`。
-- `deviceId` 為該次遷移的裝置身分（不是 `legacy:*` 偽身分）。
+- 第一個升級的裝置讀取既有資料，為每筆單字建立 `import` 操作，`lc = 0`，`vv = {}`，`deviceSeq = 1`。
+- **身分（第五輪修正）**：`deviceId = "legacy:" + md5Checksum + ":" + wordId`，即合成身分，每個單字一個，**不是任何真實裝置**。合成身分不佔用 `device_state.deviceSeq`，也不影響真實裝置的 seq 連續性。
+- 每個合成身分只有一個操作，`(deviceId, deviceSeq) = (legacy:…, 1)` 唯一。同一份 md5 在不同裝置匯入會產生內容相同的操作，`opId` 由 `(deviceId, deviceSeq)` 推導，因此去重。
+- 合成身分的操作存於 `zenvocab.import.{md5}.json`，不屬於任何裝置的操作序列（見 §21.8A）。
 - 以 `updatedAt` 保留為顯示資訊；不參與排序。
-- **因果規則（新增）**：遷移與相容期的 import 操作，`vv` **一律為 `{}`**，即使建立它的裝置已套用其他操作。理由：舊版客戶端的寫入不知道新版操作的存在，不應被視為支配它們。`deviceSeq` 仍照常遞增，以維持唯一性。
+- **因果規則**：import 操作 `vv` **一律為 `{}`**。理由：舊版客戶端的寫入不知道新版操作的存在，不應被視為支配它們；合成身分也不得依賴匯入裝置自己的既有操作（見 §7.M 情境 1 的修正）。
 - 因 `lc = 0` 最小，且 `vv = {}`，import 操作與其他操作併發。遷移完成後，任何新操作（`lc ≥ 1`）都勝過 import。【確認：這是設計結果】
 
 **同字合併規則（A-29）**
@@ -490,7 +493,7 @@ R3.3 §7.1 的模擬結果仍然成立：方案 A（整份覆寫）會永久遺�
 
 **舊版客戶端相容期（A-15）**
 - 舊版 V5.0 客戶端仍整份覆寫 `zenvocab.json`，不產生操作。
-- 新版比對 `zenvocab.json` 的 `md5Checksum`，改變時把整份內容視為一批 `import` 操作，`lc = 0`。
+- 新版比對 `zenvocab.json` 的 `md5Checksum`，改變時把整份內容視為一批 `import` 操作（各自使用合成身分），`lc = 0`。
 - 因此，舊版客戶端在相容期內對單字的編輯，只能以 `lc = 0` 的 import 參與，**會輸給任何新版操作**。這是已知限制，需要強制升級或凍結相容期（A-15）。【推測：需 T-OPS-07 實測】
 
 **不刪除**：`zenvocab.json` 與 `zenvocab.v2.*.json` 保留。
@@ -529,7 +532,7 @@ R3.3 §7.1 的模擬結果仍然成立：方案 A（整份覆寫）會永久遺�
 
 以下以兩台新版裝置 A、B，與一台舊版裝置 O（V5.0）模擬。符號：`opId` 簡寫為 `A1`、`B1`；`(lc, deviceSeq, vv)` 依 §7.A 的定義。
 
-**初始狀態**：單字 w 由遷移 import `I`（`lc = 0`，`vv = {}`，由 A 建立）產生。A、B 皆已套用 `I`。
+**初始狀態**：單字 w 由遷移 import `I`（合成身分，`lc = 0`，`vv = {}`）產生。A、B 皆已套用 `I`。
 
 #### 情境 1：新舊裝置
 
@@ -537,10 +540,10 @@ R3.3 §7.1 的模擬結果仍然成立：方案 A（整份覆寫）會永久遺�
 |---|---|---|---|
 | 1 | A 在線上修改 w | `A1` upsert，`lc = 1`，`deviceSeq = 2`，`vv = {A: 1}` | 折疊：`A1` 勝 |
 | 2 | 舊版 O 同時整份覆寫 `zenvocab.json`，w 的內容為 X | — | 尚未被新版讀取 |
-| 3 | A 同步，偵測 `zenvocab.json` 的 md5 改變，視為 import | `I2` import，`lc = 0`，`deviceSeq = 3`，**`vv = {}`** | `I2` 與 `A1` 併發；`A1` 的 `lc` 較大，LWW 勝出 |
+| 3 | A 同步，偵測 `zenvocab.json` 的 md5 改變，視為 import | `I2` import，合成身分，`lc = 0`，`deviceSeq = 1`，**`vv = {}`** | `I2` 與 `A1` 併發；`A1` 的 `lc` 較大，LWW 勝出 |
 | 4 | 結果 | — | w 的內容為 `A1` 的值；O 的 X 不生效；衝突記錄包含 `{A1, I2}` |
 
-**結論**：舊版客戶端在相容期內的寫入輸給新版操作（A-15）。若 `vv` 錯誤地繼承為 `{A: 2}`，則 `I2` 會錯誤地支配 `A1`，導致新版編輯被舊版覆寫。這是 §7.G 規定 `vv = {}` 的理由。
+**結論**：舊版客戶端在相容期內的寫入輸給新版操作（A-15）。若 import 使用 A 的真實身分並繼承 `vv = {A: 2}`，則 `I2` 會支配 `A1`，導致新版編輯被舊版覆寫。這是 §7.G 採用合成身分與 `vv = {}` 的理由。
 
 #### 情境 2：離線修改與重新同步
 
@@ -1217,9 +1220,9 @@ P1-L（建置設定）可隨時。
 
 沿用 R3.3 §19。
 
-## 20. R3.4 完成後的停止點
+## 20. 停止點（R3.4 歷史段落，已由 R3.5 取代）
 
-R3.4 為規格草案。本文件未修改程式碼、測試程式碼、設定檔，未變更 Production、Vercel、OAuth、Google Cloud、Upstash 或 Gemini 的任何設定。
+本節為 R3.4 的歷史說明，現行規則見 §21。R3.4 為規格草案。本文件未修改程式碼、測試程式碼、設定檔，未變更 Production、Vercel、OAuth、Google Cloud、Upstash 或 Gemini 的任何設定。
 
 本次修訂的核心結論：
 
@@ -1228,7 +1231,7 @@ R3.4 為規格草案。本文件未修改程式碼、測試程式碼、設定檔
 - SSRF 的 IP 規則改以 IANA 登錄表為準，並附覆蓋測試。
 - **本文件不代表使用者核准 A-11，也不代表核准任何 P1 實作。**
 
-下一步：等待第四輪審查與使用者核准。在核准前，不得開始任何 P1 項目的實作。
+下一步：R3.5 已完成第四輪修正；第五輪最小修正見 §21.8A。第五輪審查通過前，不得開始任何 P1 項目的實作。
 
 ---
 
@@ -1257,7 +1260,7 @@ R3.4 為規格草案。本文件未修改程式碼、測試程式碼、設定檔
 - **風險情境**：若兩者分屬不同資料庫，`deviceSeq` 已遞增但操作未寫入，App 當機後留下序號與內容不一致的狀態；新版裝置之後會跳號，雲端出現缺號。
 - **修正規則**：
   1. `device_state`、`ops_pending`、`ops_inbox` 都位於 `zv-device`。
-  2. 建立操作：`transaction(['device_state','ops_pending'], 'readwrite')`，內部完成讀取 seq、遞增、寫 `ops_pending`、寫回 `device_state`，然後 commit。
+  2. 建立操作：`transaction(['device_state','ops_pending','ops_inbox'], 'readwrite')`。交易內依序：讀取 `device_state`；以交易內讀到的 `V_local` 作為 `vv` 快照；`deviceSeq += 1`、`lc += 1`；寫入操作到 `ops_inbox`，狀態為 `applied`（本機操作依構造滿足套用條件，見 §21.8A）；寫入 `ops_pending`；寫回 `device_state`；然後 commit。
   3. 收到遠端操作：`transaction(['ops_inbox'], 'readwrite')`，只寫入 `received` 或 `verified` 狀態，不改 `device_state`。套用（apply）是另一個獨立步驟，見 §21.1。
   4. 任何 transaction 在 commit 前中斷，結果必須是「全部未寫」。
 - **測試**：T-FDB-01（commit 後中斷 → 兩 store 皆更新）、T-FDB-02（commit 前中斷 → 皆未更新，seq 不變）、T-FDB-03（同一 transaction 內注入失敗 → 回滾）、T-FDB-04（兩分頁同時建立操作 → Web Lock 串行化，seq 唯一）、T-FDB-05（iOS quota 中止 → 無部分狀態，延伸 F-IOS-07）。
@@ -1278,8 +1281,8 @@ R3.4 為規格草案。本文件未修改程式碼、測試程式碼、設定檔
 
 **本地狀態**
 - `V_local[d]`：裝置 d 的連續前綴長度，即最大的 k，使 `(d,1..k)` 全部為 `applied`。
-- `lc_local`：Lamport 時鐘。
-- 上述兩者不另存，啟動時由 `ops_inbox` 中 `applied` 集合重新推導，避免兩份狀態不同步。
+- `lc_local`：唯一來源為 `device_state.lc`（§21.8A）。
+- `V_local`：不另存，由 `ops_inbox` 中 `applied` 集合推導，**包含本機已建立的操作**。
 
 **套用條件**（操作 B）
 1. 對 `B.vv` 中每個 `(d, k)`，`V_local[d] ≥ k`。
@@ -1288,7 +1291,7 @@ R3.4 為規格草案。本文件未修改程式碼、測試程式碼、設定檔
 **套用動作**（原子，在同一個 `ops_inbox` transaction 內）
 1. 檢查條件 1、2；不滿足則保持 `verified-waiting`。
 2. `V_local'[d] = max(V_local[d], B.vv[d])`，對所有 `d`，並令 `V_local'[B.deviceId] = B.deviceSeq`。
-3. `lc_local' = max(lc_local, B.lc)`。
+3. `lc_local' = max(lc_local, B.lc)`，寫入 `device_state.lc`，與步驟 2 同一交易（`ops_inbox` 與 `device_state` 位於同一資料庫，見 §21.0A）。
 4. 標記 B 為 `applied`。
 
 **vv 合併的正確性**：在條件 1 下，`B.vv[d] ≤ V_local[d]`，所以步驟 2 對 `d ≠ B.deviceId` 的 `max` 為 no-op。實作上仍必須計算 `max` 並斷言結果等於 `V_local`；若不等，代表實作錯誤，套用中止（T-VV-05）。
@@ -1512,3 +1515,53 @@ ff00::/8（多播）、fc00::/7、fe80::/10 等已在 `2000::/3` 之外，會被
 ### 21.11 停止點
 
 R3.5 為規格草案，只新增本文件，未修改任何程式碼、測試程式或設定檔。完成第五輪審查前，不得開始任何 P1 實作。
+
+### 21.8A 第五輪最小修正（P0 三項）
+
+本節只修正第五輪指出的三個 P0 衝突，其餘 §21.3 至 §21.6 不變。若與前文衝突，本節優先。
+
+**P0-1：import 的身分與序號**
+
+- **問題**：R3.5 §7.G 要求 import 的 `vv = {}`、`deviceSeq` 持續遞增，但 §21.1 要求 `vv[deviceId] = deviceSeq − 1`；第二筆 import（`deviceSeq = 3`）無法通過驗證。
+- **修正規則**：import 使用合成身分 `legacy:{md5}:{wordId}`，`deviceSeq = 1`，`vv = {}`（見 §7.G）。§21.1 的驗證條件**不放寬**：缺項視為 0，因此 `deviceSeq = 1`、`vv = {}` 自然滿足 `vv[deviceId] = deviceSeq − 1`。套用條件 2 對合成身分同樣成立（`V_local[legacy] = 0`，`deviceSeq = 1`）。
+- **為何不是放寬**：合成身分從不作為真實裝置的序列，不會有 `deviceSeq ≥ 2` 的 import，因此不需要例外條款。
+- **風險情境**：若第二次匯入沿用真實身分，會出現 `deviceSeq = 3`、`vv = {}` 的不合法操作；若沿用真實身分並繼承 `vv`，會支配新版編輯（§7.M 情境 1）。
+- **測試**：T-IMP-01（同一 md5 在兩台裝置匯入，`opId` 相同，去重）；T-IMP-02（import 與 A 的新編輯併發，A 勝）；T-IMP-03（`deviceSeq = 1`、`vv = {}` 通過驗證）；T-IMP-04（真實裝置不得使用 `legacy:` 前綴，schema 拒絕）；T-IMP-05（同一 `wordId` 的兩個 import 來自不同 md5，視為不同合成身分，折疊依 LWW/delete-wins）。
+- **未確認假設**：同一 md5 的 import 數量隨單字數線性成長，`legacy:` 身分數量上限【待實測】。
+- **影響**：舊版客戶端相容期仍會輸給新版操作（A-15）。現有資料無影響，因為 import 是新增操作，不修改既有資料。
+
+**P0-2：本機操作如何進入 applied**
+
+- **問題**：R3.5 只定義遠端操作的 apply，未定義本機操作何時進入 `applied`；`ops_inbox` 寫入未納入本機建立交易。
+- **修正規則**：本機操作建立時，在 §21.0A 的同一交易中寫入 `ops_inbox`，狀態直接為 `applied`。`vv` 快照取自交易內讀到的 `V_local`。由於交易原子，`V_local` 與 `deviceSeq` 不會分離。
+- **不變式**：`V_local[own] = device_state.deviceSeq` 在每個已 commit 的狀態下成立。
+- **雲端回聲**：自己的操作被雲端列出後，以 `opId` 去重；內容相同則不重複套用，內容不同則為完整性錯誤。
+- **風險情境**：若本機操作只寫 `ops_pending`，第二筆操作的 `vv` 不含第一筆，與 `vv[own] = deviceSeq − 1` 衝突。
+- **測試**：T-LOC-01（連續建立兩筆操作，第二筆 `vv[own] = 1`，兩者皆為 `applied`）；T-LOC-02（commit 後中斷，`ops_inbox`、`ops_pending`、`device_state` 同時可見）；T-LOC-03（commit 前中斷，三者皆不可見）；T-LOC-04（雲端回聲去重）。
+- **未確認假設**：無新增假設；依賴 T-FDB-01 至 T-FDB-05 的 Q-25 實測。
+- **影響**：無既有資料影響。
+
+**P0-3：lc_local 的唯一來源**
+
+- **決定**：`device_state.lc` 為**唯一持久化來源**。它在建立本機操作與套用遠端操作的交易中更新。`lc` 不從操作日誌推導。
+- **修復規則**：啟動時若 `ops_inbox` 中任一 `applied` 操作的 `lc` 大於 `device_state.lc`，則令 `device_state.lc := max(...)`。此修復只會增加 `lc`，不會違反 Lamport 條件，並記錄為完整性警告。`lc` 絕不遞減。
+- **device_state 遺失的情況**：若 `device_state` 遺失但 `ops_inbox` 仍存在，則 `lc := max(所有 applied 與雲端已列出的操作 lc)`，並依 §7.B 輪替 `deviceId`（新身分的 seq 從 1 開始，不會與舊身分衝突）。
+- **已知限制**：若 `device_state` 與 `ops_inbox` 皆遺失，只能依雲端列出的操作重建；未上傳的本機操作遺失，屬於 §7.K 的既有殘餘風險。
+- **測試**：T-LC-01（`device_state` 遺失、`ops_inbox` 存在 → `lc` 重建 ≥ 已知最大值，身分輪替）；T-LC-02（注入 `device_state.lc` 小於已 applied 的最大值 → 啟動時修復，之後不遞減）；T-LC-03（靜態規格檢查：建立操作的程式路徑不得從 `ops_inbox` 讀取 `lc` 作為起點，而只能從 `device_state.lc`）。
+- **未確認假設**：`device_state` 與 `ops_inbox` 在 iOS 上是否可能獨立遺失（Q-25，待實測）。
+- **影響**：無既有資料影響。新儲存格式，舊版客戶端不讀寫。
+
+**六項檢查（三項合併）**
+
+| 項目 | P0-1 import | P0-2 本機 applied | P0-3 lc 來源 |
+|---|---|---|---|
+| 原問題 | import 的 vv／seq 規則互斥 | 本機操作未進入 applied | lc 有兩個來源 |
+| 風險情境 | `deviceSeq=3, vv={}` 不合法；繼承 vv 會支配新版 | 第二筆操作的 vv 缺第一筆 | lc 可能與實際 applied 不一致 |
+| 修正規則 | §7.G 合成身分；§21.1 驗證不變 | §21.8A P0-2 同一交易寫入 | `device_state.lc` 唯一；啟動時只增不減 |
+| 測試 | T-IMP-01 至 05 | T-LOC-01 至 04 | T-LC-01 至 03 |
+| 未確認假設 | 合成身分數量【待實測】 | Q-25 | Q-25 |
+| 影響 | 舊版相容期仍輸給新版（A-15）；無既有資料影響 | 無既有資料影響 | 無既有資料影響 |
+
+**文件維護**：第四輪審查指出的版本狀態表與 §20 已在本次修正（見文件開頭的版本表與 §20）。
+
+**核准狀態不變**：A-11 未核准；P1-F 不得實作；P1-E 阻止；Production 不授權。
