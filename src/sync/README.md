@@ -74,7 +74,7 @@ App 的 `loadEntries` 仍會合併所有歷史鍵，本階段沒有改動；`rea
 
 ## Phase 7：啟動時自動檢查（唯讀）
 
-- `storage/startupCheck.js`：`createStartupCheck()` 每個實例只執行一次唯讀觀測，把結果記錄到 console 與內部狀態（`last()`）。任何失敗都記為 `check-failed`，不拋出。每個實例各自持有結果，不共用。
+- `storage/startupCheck.js`：`createStartupCheck()` 每個實例只執行一次唯讀觀測，把結果記錄到 console 與內部狀態（`last()`），完成時通知 `subscribe()` 的訂閱者。面板訂閱並讀取 `last()`，因此不論面板或啟動檢查先完成，都會取得最終結果。任何失敗都記為 `check-failed`，不拋出。每個實例各自持有結果，不共用。
 - `src/main.jsx`：在 render 之後呼叫一次 `startupCheck.run()`。`App.jsx` 未修改。
 - 狀態面板新增「啟動檢查」列，顯示最近一次啟動檢查的結果與時間；本次開啟尚未完成時顯示「本次開啟尚未完成」。
 
