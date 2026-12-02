@@ -1,5 +1,6 @@
 import {useRef} from 'react';
 import {Download,Upload,Trash2,Smartphone,Cloud,RefreshCw,LogOut} from 'lucide-react';
+import SyncStatusPanel from '../sync/ui/SyncStatusPanel.jsx';
 
 export default function SettingsPage({entries,onImport,onClear,toast,drive,onSyncNow,onSignIn,onSignOut}){
   const ref=useRef();
@@ -22,6 +23,7 @@ export default function SettingsPage({entries,onImport,onClear,toast,drive,onSyn
     <header className="page-title"><span>SETTINGS</span><h1>設定與備份</h1><p>單字資料會存在這台裝置；連接 Google 雲端硬碟後可跨裝置同步。</p></header>
     <section className="settings-list">
       <div className="install-tip"><Cloud/><div><strong>雲端同步（Google 雲端硬碟）</strong><span>{status}</span></div></div>
+      <SyncStatusPanel/>
       {drive.signedIn
         ?<>
           <button onClick={onSyncNow} disabled={drive.busy}><RefreshCw/><div><strong>立即同步</strong><span>合併本機與雲端的單字</span></div></button>

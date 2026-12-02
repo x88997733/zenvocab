@@ -65,6 +65,13 @@ Phase 3 尚未包含：切換讀取來源（須等資料確認完整）、把 mi
 
 App 的 `loadEntries` 仍會合併所有歷史鍵，本階段沒有改動；`readFormal` 只讀 `zen_vocab_v5`，與完整性檢查的定義一致。
 
+## Phase 6：同步狀態顯示（唯讀）
+
+- `storage/appStatus.js`：`observeAppSync()` 開啟正式資料庫、呼叫 `observe()`，並一定關閉連線。依賴可注入。不寫入，不切換，不拋出。
+- `ui/statusView.js`：純函式，把觀測結果轉成文字與語氣。
+- `ui/SyncStatusPanel.jsx`：設定頁的唯讀面板，只有「重新檢查」按鈕。沒有修復或寫入的操作。
+- `src/pages/SettingsPage.jsx`：只新增一行 import 與一行渲染。`App.jsx` 未修改。
+
 ## Phase 2 尚未包含
 
 - 多分頁互斥（R3.5 §10.4 的 Web Lock）：目前只有單一程序內的佇列。
