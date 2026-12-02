@@ -5,12 +5,18 @@
 // switching, once the data is shown to be complete. Callers should flush the mirror before checking,
 // otherwise a save that is still queued shows up as 'diverged'.
 import { canonical } from '../canon.js';
-import { digestOf, LEGACY_META_KEY } from './migration.js';
+import { digestOf, readSourceStatus } from './migration.js';
 
 // The key the app writes its word list to (src/utils/vocab.js, KEY).
 export const APP_LIST_KEY = 'zen_vocab_v5';
 
 // Status priority: source-unreadable > corrupt > incomplete > diverged > consistent.
+//
+// Legacy migration is verified with readSourceStatus() from migration.js, which checks the complete status,
+// the stored snapshot, its structure, its count and its digest. Its reasons map to statuses as follows:
+//   migration-not-complete, snapshot-missing           -> incomplete
+//   snapshot-malformed, snapshot-count-mismatch,
+//   snapshot-digest-mismatch                           -> corrupt
 export async function checkIntegrity(db, storage) {
   const base = { switchAllowed: false };
 
@@ -34,33 +40,41 @@ export async function checkIntegrity(db, storage) {
 
   // 2. Mirror: must exist and verify against its own digest.
   const row = await db.get('entries', 'current');
-  if (!row) {
-    return { ...base, status: 'incomplete', reason: 'mirror-missing', sourceCount: source.length, eligibleForSwitch: false };
-  }
-  if (!Array.isArray(row.list) || digestOf(row.list) !== row.digest) {
-    return { ...base, status: 'corrupt', reason: 'mirror-digest-mismatch', eligibleForSwitch: false };
-  }
+  const mirrorCorrupt = row && (!Array.isArray(row.list) || digestOf(row.list) !== row.digest);
 
-  // 3. Legacy migration: must be complete, and its stored copy must still be present.
-  const meta = await db.get('meta', LEGACY_META_KEY);
-  const migrationComplete = meta?.status === 'complete';
+  // 3. Legacy migration: verified in full by migration.js, never by its status field alone.
+  const legacy = await readSourceStatus(db);
+  const LEGACY_INCOMPLETE = new Set(['migration-not-complete', 'snapshot-missing']);
+  const legacyState = legacy.canSwitch ? 'verified' : LEGACY_INCOMPLETE.has(legacy.reason) ? 'incomplete' : 'corrupt';
 
   const sourceDigest = digestOf(source);
-  const mirrorDigest = row.digest;
   const common = {
     sourceCount: source.length,
-    mirrorCount: row.list.length,
+    mirrorCount: row?.list?.length ?? null,
     sourceDigest,
-    mirrorDigest,
-    migrationComplete,
-    mirrorSavedAt: row.savedAt ?? null,
+    mirrorDigest: row?.digest ?? null,
+    migrationComplete: legacyState === 'verified',
+    migrationReason: legacy.canSwitch ? null : legacy.reason,
+    mirrorSavedAt: row?.savedAt ?? null,
   };
 
-  if (sourceDigest !== mirrorDigest) {
-    return { ...base, ...common, status: 'diverged', reason: 'source-and-mirror-differ', diff: diffLists(source, row.list), eligibleForSwitch: false };
+  // Corrupt outranks incomplete, so a damaged copy is never reported as merely missing.
+  if (mirrorCorrupt || legacyState === 'corrupt') {
+    return {
+      ...base, ...common, status: 'corrupt',
+      reason: mirrorCorrupt ? 'mirror-digest-mismatch' : legacy.reason,
+      eligibleForSwitch: false,
+    };
   }
-  if (!migrationComplete) {
-    return { ...base, ...common, status: 'incomplete', reason: 'migration-not-complete', eligibleForSwitch: false };
+  if (!row) {
+    return { ...base, ...common, status: 'incomplete', reason: 'mirror-missing', eligibleForSwitch: false };
+  }
+  if (legacyState === 'incomplete') {
+    return { ...base, ...common, status: 'incomplete', reason: legacy.reason, eligibleForSwitch: false };
+  }
+
+  if (sourceDigest !== row.digest) {
+    return { ...base, ...common, status: 'diverged', reason: 'source-and-mirror-differ', diff: diffLists(source, row.list), eligibleForSwitch: false };
   }
   return { ...base, ...common, status: 'consistent', eligibleForSwitch: true };
 }

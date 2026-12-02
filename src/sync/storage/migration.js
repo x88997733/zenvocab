@@ -34,11 +34,17 @@ export function readLegacySnapshot(storage) {
 }
 
 // Re-reads the stored copy and checks it against its own digest. Read-only.
-async function verifyStoredSnapshot(db, digest) {
+const isEntry = (e) => e !== null && typeof e === 'object' && typeof e.key === 'string' && typeof e.value === 'string';
+
+// Structure first (array of unique {key, value} strings), then count, then the digest.
+// Malformed content is reported as 'snapshot-malformed' and never reaches the digest computation.
+export async function verifyStoredSnapshot(db, digest) {
   const row = await db.get('legacy_snapshot', digest);
   if (!row) return { ok: false, reason: 'snapshot-missing' };
-  if (!Array.isArray(row.entries)) return { ok: false, reason: 'snapshot-malformed' };
+  if (!Array.isArray(row.entries) || !row.entries.every(isEntry)) return { ok: false, reason: 'snapshot-malformed' };
+  if (new Set(row.entries.map((e) => e.key)).size !== row.entries.length) return { ok: false, reason: 'snapshot-malformed' };
   if (row.count !== row.entries.length) return { ok: false, reason: 'snapshot-count-mismatch' };
+  if (row.digest !== digest) return { ok: false, reason: 'snapshot-digest-mismatch' };
   if (digestOf(row.entries) !== digest) return { ok: false, reason: 'snapshot-digest-mismatch' };
   return { ok: true, count: row.count };
 }

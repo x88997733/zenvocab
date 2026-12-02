@@ -121,3 +121,113 @@ test('diffLists: duplicate ids keep the last occurrence; identical items are not
   assert.deepEqual(diffLists([W('1', 'a'), W('1', 'b')], [W('1', 'b')]), { onlyInSource: [], onlyInMirror: [], changed: [] });
   assert.deepEqual(diffLists([W('1', 'a')], [W('1', 'a', { box: 1 })]), { onlyInSource: [], onlyInMirror: [], changed: ['1'] });
 });
+
+// ---- legacy migration verification (readSourceStatus) ----
+
+// Wraps db.commit and records storage writes, so each case can prove the check was read-only.
+function guard(db, storage) {
+  const orig = db.commit.bind(db);
+  const g = { commits: 0 };
+  db.commit = (...a) => { g.commits++; return orig(...a); };
+  g.writesBefore = storage.writes;
+  g.assertReadOnly = () => {
+    assert.equal(g.commits, 0, 'integrity check must not call db.commit');
+    assert.equal(storage.writes, g.writesBefore, 'integrity check must not modify localStorage');
+  };
+  return g;
+}
+
+async function migratedSetup() {
+  const s = await setup();
+  await appSave(s.storage, s.mirror, [W('1', 'apple')]);
+  const legacy = await s.db.get('meta', 'legacy_migration');
+  assert.equal(legacy.status, 'complete', 'precondition: migration completed');
+  return { ...s, digest: legacy.digest };
+}
+
+test('migration verified and mirror matches: consistent, eligible, still not switched', async () => {
+  const { storage, mirror, db } = await migratedSetup();
+  const g = guard(db, storage);
+  const r = await checkIntegrity(db, storage);
+  assert.equal(r.status, 'consistent');
+  assert.equal(r.eligibleForSwitch, true);
+  assert.equal(r.switchAllowed, false);
+  assert.equal(r.migrationComplete, true);
+  g.assertReadOnly();
+  await mirror.close(); db.close();
+});
+
+test('meta complete but the legacy snapshot row is deleted: incomplete, not eligible', async () => {
+  const { storage, mirror, db, digest } = await migratedSetup();
+  await db.rawCommit([{ op: 'delete', store: 'legacy_snapshot', key: digest }]);
+  const g = guard(db, storage);
+  const r = await checkIntegrity(db, storage);
+  assert.equal(r.status, 'incomplete');
+  assert.equal(r.reason, 'snapshot-missing');
+  assert.equal(r.eligibleForSwitch, false);
+  assert.equal(r.migrationComplete, false);
+  g.assertReadOnly();
+  await mirror.close(); db.close();
+});
+
+test('meta complete but the legacy snapshot content was tampered: corrupt, not eligible', async () => {
+  const { storage, mirror, db, digest } = await migratedSetup();
+  const row = await db.get('legacy_snapshot', digest);
+  // Change a value but keep count and digest fields, so only the digest check can catch it.
+  const entries = row.entries.map((e, i) => (i === 0 ? { ...e, value: e.value + 'X' } : e));
+  await db.rawCommit([{ op: 'put', store: 'legacy_snapshot', key: digest, value: { ...row, entries } }]);
+  const g = guard(db, storage);
+  const r = await checkIntegrity(db, storage);
+  assert.equal(r.status, 'corrupt');
+  assert.equal(r.reason, 'snapshot-digest-mismatch');
+  assert.equal(r.eligibleForSwitch, false);
+  g.assertReadOnly();
+  await mirror.close(); db.close();
+});
+
+test('legacy snapshot count does not match its entries: corrupt, not eligible', async () => {
+  const { storage, mirror, db, digest } = await migratedSetup();
+  const row = await db.get('legacy_snapshot', digest);
+  await db.rawCommit([{ op: 'put', store: 'legacy_snapshot', key: digest, value: { ...row, count: row.count + 5 } }]);
+  const g = guard(db, storage);
+  const r = await checkIntegrity(db, storage);
+  assert.equal(r.status, 'corrupt');
+  assert.equal(r.reason, 'snapshot-count-mismatch');
+  assert.equal(r.eligibleForSwitch, false);
+  g.assertReadOnly();
+  await mirror.close(); db.close();
+});
+
+test('legacy snapshot with a malformed entry (non-string value) is corrupt, without throwing', async () => {
+  const { storage, mirror, db, digest } = await migratedSetup();
+  const row = await db.get('legacy_snapshot', digest);
+  const entries = [{ key: 'zen_vocab_v5', value: 42 }];
+  await db.rawCommit([{ op: 'put', store: 'legacy_snapshot', key: digest, value: { ...row, entries, count: 1 } }]);
+  const g = guard(db, storage);
+  const r = await checkIntegrity(db, storage);
+  assert.equal(r.status, 'corrupt');
+  assert.equal(r.reason, 'snapshot-malformed');
+  assert.equal(r.eligibleForSwitch, false);
+  g.assertReadOnly();
+  await mirror.close(); db.close();
+});
+
+test('legacy snapshot stored under the wrong key (row digest differs): corrupt, not eligible', async () => {
+  const { storage, mirror, db, digest } = await migratedSetup();
+  const row = await db.get('legacy_snapshot', digest);
+  await db.rawCommit([{ op: 'put', store: 'legacy_snapshot', key: digest, value: { ...row, digest: 'f'.repeat(64) } }]);
+  const r = await checkIntegrity(db, storage);
+  assert.equal(r.status, 'corrupt');
+  assert.equal(r.reason, 'snapshot-digest-mismatch');
+  await mirror.close(); db.close();
+});
+
+test('corrupt legacy outranks a diverged mirror', async () => {
+  const { storage, mirror, db, digest } = await migratedSetup();
+  storage.setItem(APP_LIST_KEY, JSON.stringify([W('1', 'changed')]));
+  const row = await db.get('legacy_snapshot', digest);
+  await db.rawCommit([{ op: 'put', store: 'legacy_snapshot', key: digest, value: { ...row, count: 99 } }]);
+  const r = await checkIntegrity(db, storage);
+  assert.equal(r.status, 'corrupt');
+  await mirror.close(); db.close();
+});
