@@ -13,10 +13,24 @@
 
 測試支援 `test/support/memoryDrive.js` 只存在於測試，不會進入 App。
 
+## Phase 2：IndexedDB 儲存（`storage/`）
+
+| 檔案 | 內容 |
+|---|---|
+| `storage/db.js` | IndexedDB adapter。schema v3：`device_state`、`ops_inbox`、`ops_pending`、`ops_quarantine`、`meta`、`legacy_snapshot`。每次邏輯提交都在同一個 readwrite transaction 內完成；升級只新增 store，不改既有資料。 |
+| `storage/replica.js` | 沿用 Sync Lab 已驗證的 replica：startup reconciliation、identity rotation、quarantine、fail-closed。寫入全部經過單一 transaction。 |
+| `storage/migration.js` | localStorage → IndexedDB 的**只讀複製**。複製所有鍵，以內容摘要去重，複製後重新驗證，來源不變才標記完成。`readSourceStatus()` 只回報是否可切換讀取來源，本階段不切換。 |
+
+測試以 `fake-indexeddb` 執行（dev 依賴），模擬 IDB 規格，**不等於 iOS Safari 實機驗證**。
+
+## Phase 2 尚未包含
+
+- 多分頁互斥（R3.5 §10.4 的 Web Lock）：目前只有單一程序內的佇列。
+- 遷移之後 localStorage 的新寫入：快照是時間點複本，切換讀取來源的階段必須處理。
+- 正式 App 接線（`src/App.jsx`、Drive 讀寫）仍未變更。
+
 ## 尚未包含（後續階段）
 
-- IndexedDB 持久化與原子交易（對應 Sync Lab 的 replica／store）
-- 身分輪替與雲端確認流程（P0-1、P0-2 的 startup 邏輯）
 - 接入 `src/App.jsx` 與 Drive 讀寫（`src/services/drive.js`）
 - 真實 Google Drive、OAuth、iOS WebKit 的驗證
 

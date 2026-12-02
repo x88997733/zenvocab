@@ -20,5 +20,7 @@
     "opencc-js": "^1.0.5",
     "pdfjs-dist": "4.10.38"
   },
-  "devDependencies": {}
+  "devDependencies": {
+    "fake-indexeddb": "^6.0.0"
+  }
 }
