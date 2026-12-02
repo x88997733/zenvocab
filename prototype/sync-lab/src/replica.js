@@ -40,58 +40,96 @@ function diffWrites(prev, next) {
   return w;
 }
 
+const isLegacyId = (id) => typeof id === 'string' && id.startsWith('legacy:');
+
+// Cached, validated cloud view per deviceId for one startup.
+function makeViewCache(cloud) {
+  const cache = new Map();
+  return (deviceId) => {
+    if (!cache.has(deviceId)) cache.set(deviceId, cloud.view(deviceId));
+    return cache.get(deviceId);
+  };
+}
+
 // Classify un-uploaded (pending) ops that belong to a deviceId other than `currentId`, against the cloud.
-// Pure: reads the cloud, never writes. Returns either a plan or a halt.
-//   confirmed  - cloud holds the same op (same seq, opId, canonical content): applied set kept, pending row dropped
+// Pure: reads the cloud, never writes.
+//   confirmed  - cloud holds the same op (same seq, opId, canonical content)
 //   quarantine - cloud view is reliable and its max seq < op.deviceSeq: op is provably not uploaded
-//   halt       - anything else (listing unavailable, invalid/gapped cloud state, conflicting content, ...)
-function reconcilePending(cloud, pendingRows, inbox, currentId) {
+//   halt       - anything else
+function reconcilePending(cloud, getView, pendingRows, inbox, currentId) {
   const foreign = pendingRows.filter((r) => r.value.deviceId !== currentId);
   const confirmed = [];
   const quarantine = [];
-  const byDevice = new Map();
   for (const r of foreign) {
-    if (!byDevice.has(r.value.deviceId)) byDevice.set(r.value.deviceId, []);
-    byDevice.get(r.value.deviceId).push(r);
-  }
-  for (const [deviceId, rows] of byDevice) {
+    const op = r.value;
+    const deviceId = op.deviceId;
     if (!cloud) return { ok: false, reason: 'no-cloud', detail: 'cannot classify pending ops without a cloud view' };
-    const view = cloud.view(deviceId);
+    if (r.key !== op.deviceSeq) return { ok: false, reason: 'pending-key-mismatch', detail: { deviceId, key: r.key } };
+    if (!inbox.has(op.opId)) return { ok: false, reason: 'pending-without-applied-op', detail: { deviceId, seq: op.deviceSeq } };
+    const view = getView(deviceId);
     if (!view.reliable) return { ok: false, reason: 'cloud-status-unknown', detail: { deviceId, why: view.reason } };
-    for (const r of rows) {
-      const op = r.value;
-      if (r.key !== op.deviceSeq) return { ok: false, reason: 'pending-key-mismatch', detail: { deviceId, key: r.key } };
-      if (!inbox.has(op.opId)) return { ok: false, reason: 'pending-without-applied-op', detail: { deviceId, seq: op.deviceSeq } };
-      const cloudOp = view.ops.get(op.deviceSeq);
-      if (cloudOp) {
-        if (canonical(cloudOp) !== canonical(op)) {
-          return { ok: false, reason: 'cloud-conflict', detail: { deviceId, seq: op.deviceSeq } };
-        }
-        confirmed.push({ key: r.key, opId: op.opId, deviceId, seq: op.deviceSeq });
-      } else if (op.deviceSeq > view.max) {
-        quarantine.push({ key: r.key, op, deviceId });
-      } else {
-        return { ok: false, reason: 'cloud-missing-seq', detail: { deviceId, seq: op.deviceSeq } };
+    const cloudOp = view.ops.get(op.deviceSeq);
+    if (cloudOp) {
+      if (canonical(cloudOp) !== canonical(op)) {
+        return { ok: false, reason: 'cloud-conflict', detail: { deviceId, seq: op.deviceSeq, opId: op.opId } };
       }
+      confirmed.push({ key: r.key, opId: op.opId, deviceId, seq: op.deviceSeq });
+    } else if (op.deviceSeq > view.max) {
+      quarantine.push({ key: r.key, op, deviceId });
+    } else {
+      return { ok: false, reason: 'cloud-missing-seq', detail: { deviceId, seq: op.deviceSeq } };
     }
   }
   return { ok: true, confirmed, quarantine };
 }
 
-// Choose a new deviceId that the cloud confirms has no operation files. Retries on collision.
-// A failed or unreliable listing is a halt, never a silent "probably unique".
-function chooseFreshDeviceId(opts) {
+// Every applied op in the inbox must be provably in the cloud (or be set aside by this startup).
+// The old identity is NOT identified: the inbox carries no origin marker, and the cloud holds every device's ops.
+// So every applied device op is checked against its own deviceId's cloud view, whoever created it.
+// Applied legacy ops are checked against the migration import files. Read-only.
+function checkAppliedSet(cloud, getView, inbox, skipOpIds) {
+  if (!cloud) return { ok: false, reason: 'no-cloud', detail: 'cannot confirm applied ops without a cloud view' };
+  let checked = 0;
+  let importView = null;
+  for (const [opId, e] of inbox) {
+    if (skipOpIds.has(opId)) continue;
+    const op = e.op;
+    if (isLegacyId(op.deviceId)) {
+      importView = importView ?? cloud.importView();
+      if (!importView.reliable) return { ok: false, reason: 'cloud-status-unknown', detail: { kind: 'import', why: importView.reason } };
+      const c = importView.ops.get(opId);
+      if (!c) return { ok: false, reason: 'applied-op-not-in-cloud', detail: { kind: 'legacy', opId } };
+      if (canonical(c) !== canonical(op)) return { ok: false, reason: 'cloud-conflict', detail: { kind: 'legacy', opId } };
+    } else {
+      const view = getView(op.deviceId);
+      if (!view.reliable) return { ok: false, reason: 'cloud-status-unknown', detail: { deviceId: op.deviceId, why: view.reason } };
+      const c = view.ops.get(op.deviceSeq);
+      if (!c) return { ok: false, reason: 'applied-op-not-in-cloud', detail: { deviceId: op.deviceId, seq: op.deviceSeq, opId } };
+      if (canonical(c) !== canonical(op)) return { ok: false, reason: 'cloud-conflict', detail: { deviceId: op.deviceId, seq: op.deviceSeq, opId } };
+    }
+    checked++;
+  }
+  return { ok: true, checked };
+}
+
+// Choose a new deviceId that (a) is not used by any local record and (b) the cloud confirms has no operation files.
+// Local collisions and cloud collisions both count as attempts. A failed or unreliable listing is a halt.
+function chooseFreshDeviceId(opts, localIds) {
   const gen = opts.newDeviceId ?? randomUUID;
   const max = opts.maxUuidAttempts ?? DEFAULT_MAX_UUID_ATTEMPTS;
   if (!opts.cloud) return { ok: false, reason: 'no-cloud', detail: 'cannot verify new deviceId uniqueness' };
+  let localCollisions = 0;
+  let cloudCollisions = 0;
   for (let attempt = 1; attempt <= max; attempt++) {
     const id = gen();
     if (!UUID_V4_RE.test(id)) return { ok: false, reason: 'invalid-generated-id', detail: { id } };
+    if (localIds.has(id)) { localCollisions++; continue; }
     const listing = opts.cloud.listDeviceFiles(id);
     if (!listing.reliable) return { ok: false, reason: 'uniqueness-unverified', detail: { why: listing.reason } };
-    if (listing.count === 0) return { ok: true, deviceId: id, attempts: attempt };
+    if (listing.count === 0) return { ok: true, deviceId: id, attempts: attempt, localCollisions, cloudCollisions };
+    cloudCollisions++;
   }
-  return { ok: false, reason: 'uniqueness-retry-exhausted', detail: { attempts: max } };
+  return { ok: false, reason: 'uniqueness-retry-exhausted', detail: { attempts: max, localCollisions, cloudCollisions } };
 }
 
 function halted(db, maxLc, inbox, quarantine, reason, detail) {
@@ -120,12 +158,11 @@ export class Replica {
     this.report = { status: 'ok' };
   }
 
-  // Startup (R3.5 §7.B, §7.K). Writes happen only when every decision is confirmed.
+  // Startup (R3.5 §7.B, §7.K). Writes happen only when every decision is confirmed; any unclear case halts with no writes.
   // - device_state present: identity kept. Pending ops of other deviceIds are reconciled against the cloud.
-  // - device_state missing: a new deviceId is chosen and cloud-checked. Existing pending ops are reconciled first:
-  //     confirmed in cloud  -> stay in the applied set, leave ops_pending (no longer un-uploaded)
-  //     provably not in cloud -> move to ops_quarantine and leave the applied set (never uploaded or merged)
-  //     anything unclear   -> HALT: no writes, data kept, reason reported
+  // - device_state missing (rotation): (1) pending ops are reconciled; (2) every applied op is confirmed in the cloud;
+  //   (3) a new deviceId is chosen that is unused locally and confirmed free in the cloud.
+  //   Confirmed pending ops stay applied; provably-unuploaded pending ops are quarantined (out of applied set and pending).
   static async open(factory, name, opts = {}) {
     const db = await DeviceDb.open(factory, name);
     const stateRow = await db.get('device_state', 'self');
@@ -136,19 +173,33 @@ export class Replica {
     const quarantine = new Map(quarantineRows.map((r) => [r.key, r.value]));
     const maxLc = Math.max(0, ...[...inbox.values()].map((e) => e.op.lc));
     const currentId = stateRow ? stateRow.deviceId : null;
+    const getView = opts.cloud ? makeViewCache(opts.cloud) : null;
 
-    const plan = reconcilePending(opts.cloud, pendingRows, inbox, currentId);
+    const plan = reconcilePending(opts.cloud, getView, pendingRows, inbox, currentId);
     if (!plan.ok) return halted(db, maxLc, inbox, quarantine, plan.reason, plan.detail);
+    const quarantineIds = new Set(plan.quarantine.map((q) => q.op.opId));
 
     let deviceId;
     let uuidAttempts = null;
+    let uuidInfo = null;
+    let appliedChecked = null;
     if (stateRow) {
       deviceId = stateRow.deviceId;
     } else {
-      const fresh = chooseFreshDeviceId(opts);
+      const applied = checkAppliedSet(opts.cloud, getView, inbox, quarantineIds);
+      if (!applied.ok) return halted(db, maxLc, inbox, quarantine, applied.reason, applied.detail);
+      appliedChecked = applied.checked;
+
+      // Local ids: every deviceId that appears in any local record. A candidate equal to one of these is never used.
+      const localIds = new Set();
+      for (const e of inbox.values()) localIds.add(e.op.deviceId);
+      for (const r of pendingRows) localIds.add(r.value.deviceId);
+      for (const q of quarantine.values()) localIds.add(q.op.deviceId);
+      const fresh = chooseFreshDeviceId(opts, localIds);
       if (!fresh.ok) return halted(db, maxLc, inbox, quarantine, fresh.reason, fresh.detail);
       deviceId = fresh.deviceId;
       uuidAttempts = fresh.attempts;
+      uuidInfo = { localCollisions: fresh.localCollisions, cloudCollisions: fresh.cloudCollisions };
     }
 
     const dev = { state: null, inbox, pending: new Map(), quarantine, rejected: [], warnings: [] };
@@ -180,7 +231,8 @@ export class Replica {
     if (!stateRow) {
       dev.warnings.push(
         `device_state missing: identity rotated to a cloud-checked new deviceId (attempt ${uuidAttempts}); ` +
-        `${confirmedOpIds.length} retired op(s) confirmed in cloud and kept applied; ` +
+        `${appliedChecked} applied op(s) confirmed in cloud; ` +
+        `${confirmedOpIds.length} retired pending op(s) confirmed and kept applied; ` +
         `${quarantinedOpIds.length} un-uploaded retired op(s) quarantined (never uploaded or merged)`,
       );
     } else if (quarantinedOpIds.length || confirmedOpIds.length) {
@@ -198,6 +250,8 @@ export class Replica {
       mode: stateRow ? 'normal' : 'rotated',
       newDeviceId: stateRow ? null : deviceId,
       uuidAttempts,
+      uuidInfo,
+      appliedChecked,
       confirmedUploaded: confirmedOpIds,
       quarantined: quarantinedOpIds,
     };
@@ -242,6 +296,11 @@ export class Replica {
     return [...this.dev.pending.values()].sort((a, b) => a.deviceSeq - b.deviceSeq);
   }
 
+  // Applied operation ids (in-memory view; compared against ops_inbox rows in tests).
+  inboxOpIds() {
+    return [...this.dev.inbox.keys()].sort();
+  }
+
   // Un-uploaded ops of retired identities. Read-only report; never uploaded by this prototype.
   quarantined() {
     return [...this.dev.quarantine.values()]
@@ -249,8 +308,7 @@ export class Replica {
       .sort((a, b) => (a.deviceId < b.deviceId ? -1 : a.deviceId > b.deviceId ? 1 : a.deviceSeq - b.deviceSeq));
   }
 
-  // Outcome of the last startup: { status: 'ok', mode, newDeviceId, uuidAttempts, confirmedUploaded, quarantined }
-  // or { status: 'halted', reason, detail }.
+  // Outcome of the last startup, or { status: 'halted', reason, detail }.
   recovery() {
     return { ...this.report };
   }

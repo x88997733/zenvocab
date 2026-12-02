@@ -78,6 +78,28 @@ export class Cloud {
     return { reliable: true, reason: null, max, ops };
   }
 
+  // Validated view of all migration import files: Map opId -> op. Reliable only if every file verifies
+  // and no opId has conflicting content. Used to confirm applied legacy ops (they have no device seq).
+  importView() {
+    const bad = (reason) => ({ reliable: false, reason, ops: new Map() });
+    if (this.faults.listFail) return bad('listing failed');
+    if (this.faults.listIncomplete) return bad('listing incomplete');
+    const ops = new Map();
+    for (const [name, file] of this.files) {
+      if (!name.startsWith('zenvocab.import.')) continue;
+      const v = verifyOpsFile(file);
+      if (!v.ok) return bad(`import file verification failed: ${name} (${v.reason})`);
+      for (const op of file.ops) {
+        const r = validateOp(op, { allowMigrationDelete: false });
+        if (!r.ok) return bad(`invalid import op in ${name}: ${r.reason}`);
+        const prev = ops.get(op.opId);
+        if (prev && canonical(prev) !== canonical(op)) return bad(`conflicting import content for ${op.opId}`);
+        ops.set(op.opId, op);
+      }
+    }
+    return { reliable: true, reason: null, ops };
+  }
+
   put(name, file) {
     const v = verifyOpsFile(file);
     if (!v.ok) throw new Error('refuse to store invalid file: ' + v.reason);

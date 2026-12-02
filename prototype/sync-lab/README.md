@@ -49,7 +49,8 @@ npm test
 | `test/idb.test.js` | 11 | 全數通過 |
 | `test/identity.test.js` | 13 | 全數通過（身分輪替與未上傳操作隔離） |
 | `test/cloud-recovery.test.js` | 18 | 全數通過（雲端感知輪替 CR-01–CR-11；deviceId 唯一性 UU-01–UU-07） |
-| **合計** | **93** | **93 通過、0 失敗** |
+| `test/applied-and-uuid.test.js` | 17 | 全數通過（已套用操作雲端確認 AS-01–AS-10；本機 UUID 排除與隔離一致性 LU-01–LU-07） |
+| **合計** | **110** | **110 通過、0 失敗** |
 
 重點測試的輸入、預期與實際：
 
@@ -97,6 +98,29 @@ npm test
 
 **正常開啟**（device_state 存在、無外來 pending）：不查雲端，identity、deviceSeq、lc、pending、inbox、quarantine 均不變（T-ID-07）。
 
+## 已套用操作的雲端確認（P0-1）
+
+**能否識別本機原身分？不能可靠識別。** `device_state` 遺失後：
+- `ops_inbox` 沒有來源標記。自己的操作與從雲端收到的他機操作，在結構上相同（都帶 deviceId）。
+- `ops_pending` 只涵蓋尚未上傳的操作。已 markUploaded 的自身操作不在其中。
+- 雲端保存所有裝置的操作檔，本身也無法指出哪個 deviceId 屬於本機。
+
+因此本原型**不猜測身分**，改採不需識別身分的規則：
+- rotation 前，對 inbox 中**每一筆**有 deviceId 的已套用操作，都要求雲端 `view(deviceId)` 可靠，且同 seq 的操作 opId 與 canonical 內容完全相同。
+- 已套用的 legacy 操作，改以 `importView()` 的 opId 與內容比對。
+- 任一筆無法確認 → halt（`applied-op-not-in-cloud`、`cloud-conflict` 或 `cloud-status-unknown`），不寫入任何 store。
+- 不因無法確認而 quarantine 或刪除已套用操作。這類操作不會被設為新操作的因果依賴，因為整次啟動會停止。
+
+**限制**：正常開啟（device_state 存在）不做此檢查，只在 rotation 路徑執行。
+
+## 本機 UUID 排除（P0-2）
+
+新候選 UUIDv4 在雲端查詢前，先與本機所有記錄中的 deviceId 比對：inbox 操作、ops_pending、ops_quarantine。命中即計為 `localCollisions`，不查雲端，直接換下一個候選。之後才查雲端（`listDeviceFiles`）。
+
+已隔離的 deviceId 也會被排除，因此後續輪替不會重用它（LU-06）。
+
+隔離後，`pendingOps()`、`ops_pending`、`ops_inbox` 都不包含隔離操作，僅 `ops_quarantine` 保留（LU-04、LU-05）。
+
 ## 限制與未驗證風險
 
 1. **fake-indexeddb 不等於 Safari / iOS WebKit**。本測試不能證明 iOS 上的交易語意、配額、背景終止行為。
@@ -106,8 +130,9 @@ npm test
 5. **Retry-After、OAuth、SSRF、Gemini、Upstash 均未在本原型中測試**，不在本次範圍。
 6. **未檢驗 §21.3 的 IANA 特殊用途位址清單**（Q-14 仍未驗證）。
 7. 通過測試不代表整體架構安全。
-8. **雲端感知僅適用於 rotation 與外來 pending 的啟動路徑**。正常開啟（device_state 存在）且 pending 為本裝置操作時，不查雲端；若「上傳成功但 `markUploaded` 前崩潰」發生在這條路徑，pending 會保留到下一次上傳（同名同內容檔案會被去重），但本原型不會自動標記為已上傳。
-8b. **無法辨識本裝置的已輪替身分**：applied 集合中已 markUploaded、但雲端不存在的舊操作，目前不會被偵測（inbox 不記錄來源）。這可能使其他裝置無法套用新操作。
+8. **雲端確認僅適用於 rotation 路徑**（P0-1 的已套用操作檢查不在正常開啟執行）。正常開啟時，若已 markUploaded 的本機操作在雲端被刪除，不會被偵測。正常開啟（device_state 存在）且 pending 為本裝置操作時，不查雲端；若「上傳成功但 `markUploaded` 前崩潰」發生在這條路徑，pending 會保留到下一次上傳（同名同內容檔案會被去重），但本原型不會自動標記為已上傳。
+8b. **無法可靠識別本機原身分**：inbox 無來源標記，`device_state` 遺失後只能以「每筆已套用操作都須在雲端確認」的方式處理。若雲端的某筆操作被刪除或損毀，輪替會 halt，直到雲端修復或由人工決策。建議的根本解法是持久化身分歷史（需要 R3.5 修改，本次未做）。
+8c. 候選 UUID 在本機查詢與第一次上傳之間仍有競態（UUIDv4 機率極低，未處理）。
 9. 隔離的單字在本機消失，但尚無復原 UI 或復原政策（需審查決定）。
 
 ## iOS 真機測試計畫（待辦，本次未執行）
