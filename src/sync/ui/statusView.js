@@ -1,7 +1,7 @@
 // Pure mapping from an observeAppSync() result to display text. No React here, so it is testable in Node.
 const INTEGRITY = {
   consistent: { text: '本機與鏡像一致', tone: 'ok' },
-  diverged: { text: '本機有尚未寫入鏡像的變更（稍後會自動寫入）', tone: 'warn' },
+  diverged: { text: '本機與鏡像資料尚未一致', tone: 'warn' },
   incomplete: { text: '資料尚未完整（遷移或鏡像尚未完成）', tone: 'warn' },
   corrupt: { text: '鏡像或遷移資料損毀，請勿切換，需人工檢查', tone: 'error' },
   'source-unreadable': { text: '無法讀取本機單字資料', tone: 'error' },

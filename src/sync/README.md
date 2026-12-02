@@ -67,8 +67,8 @@ App 的 `loadEntries` 仍會合併所有歷史鍵，本階段沒有改動；`rea
 
 ## Phase 6：同步狀態顯示（唯讀）
 
-- `storage/appStatus.js`：`observeAppSync()` 開啟正式資料庫、呼叫 `observe()`，並一定關閉連線。依賴可注入。不寫入，不切換，不拋出。
-- `ui/statusView.js`：純函式，把觀測結果轉成文字與語氣。
+- `storage/appStatus.js`：`observeAppSync()` 開啟正式資料庫、呼叫 `observe()`，並一定關閉連線。依賴可注入。不寫入，不修復，不切換，**任何失敗路徑（含預設依賴初始化、localStorage 存取、mirror.status、db.close）都回傳 `integrity.status: 'check-failed'`，不 reject**。
+- `ui/statusView.js`：純函式，把觀測結果轉成文字與語氣。`diverged` 顯示為「本機與鏡像資料尚未一致」，不承諾自動修復。
 - `ui/SyncStatusPanel.jsx`：設定頁的唯讀面板，只有「重新檢查」按鈕。沒有修復或寫入的操作。
 - `src/pages/SettingsPage.jsx`：只新增一行 import 與一行渲染。`App.jsx` 未修改。
 

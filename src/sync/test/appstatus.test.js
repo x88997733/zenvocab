@@ -93,3 +93,62 @@ test('viewModel shows the last mirror error text, and missing counts as a dash',
   assert.equal(v.rows[3][1], '最近一次寫入失敗：disk full');
   assert.equal(v.rows[4][1], '進行中');
 });
+
+// ---- never reject: every failure path resolves with check-failed ----
+
+test('mirror.status() throwing: resolves with check-failed, not a rejection', async () => {
+  const { f, storage, mirror } = await prepared();
+  const broken = { status() { throw new Error('status boom'); } };
+  const obs = await observeAppSync({ open: () => DeviceDb.open(f, 'zenvocab-sync'), mirror: broken, storage, hasLocks: () => true });
+  assert.equal(obs.integrity.status, 'check-failed');
+  assert.match(obs.integrity.reason, /status boom/);
+  assert.equal(obs.switchEnabled, false);
+  assert.equal(obs.mirror.state, 'unknown');
+  await mirror.close();
+});
+
+test('default mirror initialisation throwing (dependency read throws): resolves with check-failed', async () => {
+  const { f, storage, mirror } = await prepared();
+  const deps = { open: () => DeviceDb.open(f, 'zenvocab-sync'), storage, hasLocks: () => true };
+  Object.defineProperty(deps, 'mirror', { get() { throw new Error('mirror init boom'); } });
+  const obs = await observeAppSync(deps);
+  assert.equal(obs.integrity.status, 'check-failed');
+  assert.match(obs.integrity.reason, /mirror init boom/);
+  await mirror.close();
+});
+
+test('localStorage access throwing: resolves with check-failed, not a rejection', async () => {
+  const { f, mirror } = await prepared();
+  const deps = { open: () => DeviceDb.open(f, 'zenvocab-sync'), mirror, hasLocks: () => true };
+  Object.defineProperty(deps, 'storage', { get() { throw new Error('SecurityError: storage disabled'); } });
+  const obs = await observeAppSync(deps);
+  assert.equal(obs.integrity.status, 'check-failed');
+  assert.match(obs.integrity.reason, /SecurityError/);
+  await mirror.close();
+});
+
+test('db.close() throwing: the normal observation is still returned, not a rejection', async () => {
+  const { f, storage, mirror } = await prepared();
+  const open = async () => {
+    const db = await DeviceDb.open(f, 'zenvocab-sync');
+    db.close = () => { throw new Error('close boom'); };
+    return db;
+  };
+  const obs = await observeAppSync({ open, mirror, storage, hasLocks: () => true });
+  assert.equal(obs.integrity.status, 'consistent');
+  await mirror.close();
+});
+
+test('open() throwing synchronously: resolves with check-failed', async () => {
+  const { storage, mirror } = await prepared();
+  const obs = await observeAppSync({ open: () => { throw new Error('sync open boom'); }, mirror, storage, hasLocks: () => true });
+  assert.equal(obs.integrity.status, 'check-failed');
+  assert.match(obs.integrity.reason, /sync open boom/);
+  await mirror.close();
+});
+
+test('diverged text makes no promise of automatic repair', () => {
+  const v = viewModel({ integrity: { status: 'diverged' }, mirror: {} });
+  assert.equal(v.headline, '本機與鏡像資料尚未一致');
+  assert.doesNotMatch(v.headline, /自動/);
+});
