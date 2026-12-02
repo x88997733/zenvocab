@@ -37,6 +37,15 @@
 
 Phase 3 尚未包含：切換讀取來源（須等資料確認完整）、把 mirror 狀態顯示在 UI、iOS Safari 上 Web Locks 的實機驗證、以及 Drive 與 op-log 的接線。
 
+## Phase 4：資料完整性檢查（唯讀）
+
+`storage/integrity.js` 的 `checkIntegrity(db, storage)` 比對 localStorage 的 `zen_vocab_v5` 與 IndexedDB 鏡像。
+狀態依序為：`source-unreadable` > `corrupt` > `incomplete` > `diverged` > `consistent`。
+- 只讀：不呼叫 `db.commit`，也不寫 storage。已測試。
+- `switchAllowed` 固定為 `false`。`eligibleForSwitch` 只表示「資料完整，之後可以考慮切換」，本階段不採取任何動作。
+- 檢查前應先 `mirror.flush()`，否則尚在排隊的儲存會被報成 `diverged`。
+- `diverged` 會附上 `onlyInSource`、`onlyInMirror`、`changed` 的 id 清單。
+
 ## Phase 2 尚未包含
 
 - 多分頁互斥（R3.5 §10.4 的 Web Lock）：目前只有單一程序內的佇列。
