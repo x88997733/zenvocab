@@ -90,13 +90,13 @@ function reconcilePending(cloud, getView, pendingRows, inbox, currentId) {
 function checkAppliedSet(cloud, getView, inbox, skipOpIds) {
   if (!cloud) return { ok: false, reason: 'no-cloud', detail: 'cannot confirm applied ops without a cloud view' };
   let checked = 0;
-  let importView = null;
+  // Import files are validated on every rotation, even when no legacy op is applied: a malformed import file halts.
+  const importView = cloud.importView();
+  if (!importView.reliable) return { ok: false, reason: 'cloud-status-unknown', detail: { kind: 'import', why: importView.reason } };
   for (const [opId, e] of inbox) {
     if (skipOpIds.has(opId)) continue;
     const op = e.op;
     if (isLegacyId(op.deviceId)) {
-      importView = importView ?? cloud.importView();
-      if (!importView.reliable) return { ok: false, reason: 'cloud-status-unknown', detail: { kind: 'import', why: importView.reason } };
       const c = importView.ops.get(opId);
       if (!c) return { ok: false, reason: 'applied-op-not-in-cloud', detail: { kind: 'legacy', opId } };
       if (canonical(c) !== canonical(op)) return { ok: false, reason: 'cloud-conflict', detail: { kind: 'legacy', opId } };

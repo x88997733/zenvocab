@@ -50,7 +50,8 @@ npm test
 | `test/identity.test.js` | 13 | 全數通過（身分輪替與未上傳操作隔離） |
 | `test/cloud-recovery.test.js` | 18 | 全數通過（雲端感知輪替 CR-01–CR-11；deviceId 唯一性 UU-01–UU-07） |
 | `test/applied-and-uuid.test.js` | 17 | 全數通過（已套用操作雲端確認 AS-01–AS-10；本機 UUID 排除與隔離一致性 LU-01–LU-07） |
-| **合計** | **110** | **110 通過、0 失敗** |
+| `test/import-filename.test.js` | 8 | 全數通過（import 檔名格式 IF-01–IF-08） |
+| **合計** | **118** | **118 通過、0 失敗** |
 
 重點測試的輸入、預期與實際：
 
@@ -112,6 +113,12 @@ npm test
 - 不因無法確認而 quarantine 或刪除已套用操作。這類操作不會被設為新操作的因果依賴，因為整次啟動會停止。
 
 **限制**：正常開啟（device_state 存在）不做此檢查，只在 rotation 路徑執行。
+
+## 遷移匯入檔名驗證（R3.5 §7.A）
+
+`zenvocab.import.` 前綴的檔案必須符合 `^zenvocab\.import\.[0-9a-f]{32}\.json$`。格式錯誤的檔名會使 `importView()` 回傳 `reliable: false`，而不是被靜默忽略。rotation 每次都會檢查 import 檔案，即使沒有已套用的 legacy 操作，因此格式錯誤的檔案會使 rotation halt，且不寫入任何 IndexedDB store。
+
+檔名只驗證格式，不驗證 md5 與 Drive 檔案的 `md5Checksum` 是否相符，也不從 import ops 推導原始檔案的 md5（兩者不是同一項資料）。
 
 ## 本機 UUID 排除（P0-2）
 

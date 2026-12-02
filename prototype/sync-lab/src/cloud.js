@@ -26,6 +26,8 @@ export function makeImportFile(md5, ops) {
   return { name: `zenvocab.import.${md5}.json`, file: { schemaVersion: 1, ops, opsSha256: opsDigest(ops) } };
 }
 
+export const IMPORT_NAME_RE = /^zenvocab\.import\.[0-9a-f]{32}\.json$/;
+
 const NAME_RE = (id) => new RegExp(`^zenvocab\\.ops\\.${id.replace(/[-]/g, '\\-')}\\.(\\d{6})-(\\d{6})\\.json$`);
 
 export class Cloud {
@@ -87,6 +89,8 @@ export class Cloud {
     const ops = new Map();
     for (const [name, file] of this.files) {
       if (!name.startsWith('zenvocab.import.')) continue;
+      // R3.5 §7.A: zenvocab.import.{md5}.json, md5 = 32 lowercase hex. A malformed name is never ignored.
+      if (!IMPORT_NAME_RE.test(name)) return bad(`malformed import file name: ${name}`);
       const v = verifyOpsFile(file);
       if (!v.ok) return bad(`import file verification failed: ${name} (${v.reason})`);
       for (const op of file.ops) {

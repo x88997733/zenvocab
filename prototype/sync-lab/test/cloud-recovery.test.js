@@ -239,7 +239,10 @@ test('UU-03 cloud listing fails during uniqueness: halt, not treated as unique, 
   const cloud = new Cloud();
   cloud.faults.listFail = true;
   const r = await Replica.open(f, 'zv', { cloud, newDeviceId: gen(ID_X) });
-  assert.equal(r.recovery().reason, 'uniqueness-unverified');
+  // The applied/import check runs before uniqueness and also fails closed on a failed listing.
+  // Either way the open halts; uniqueness is never assumed.
+  assert.equal(r.recovery().status, 'halted');
+  assert.equal(r.recovery().reason, 'cloud-status-unknown');
   assert.equal(r.state().deviceId, null);
   assert.equal((await rawStore(f, 'device_state')).length, 0);
 });
