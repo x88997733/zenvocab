@@ -7,6 +7,9 @@ const INTEGRITY = {
   'source-unreadable': { text: '無法讀取本機單字資料', tone: 'error' },
   'check-failed': { text: '完整性檢查失敗', tone: 'error' },
 };
+// Startup row wording. The startup check is a snapshot taken at page load, so an 'incomplete' result
+// is labelled as a historical result, not as the current state (which the integrity row shows).
+const STARTUP_TEXT = { incomplete: '啟動時尚未完成初始化（歷史結果）' };
 const MIRROR_WRITE = { idle: '本次開啟尚未寫入', ok: '最近一次寫入成功', error: '最近一次寫入失敗' };
 const MIGRATION = {
   complete: '已完成',
@@ -30,7 +33,7 @@ export function viewModel(obs = {}, startup = null) {
     ['遷移狀態', MIGRATION[m.migration] ?? '未執行'],
     ['最後檢查', obs.observedAt ? new Date(obs.observedAt).toLocaleString('zh-TW') : '—'],
     ['啟動檢查', startup
-      ? `${INTEGRITY[startup.status]?.text ?? startup.status} · ${startup.at ? new Date(startup.at).toLocaleString('zh-TW') : '—'}`
+      ? `${STARTUP_TEXT[startup.status] ?? INTEGRITY[startup.status]?.text ?? startup.status} · ${startup.at ? new Date(startup.at).toLocaleString('zh-TW') : '—'}`
       : '本次開啟尚未完成'],
   ];
   return { headline: integ.text, tone: integ.tone, rows };

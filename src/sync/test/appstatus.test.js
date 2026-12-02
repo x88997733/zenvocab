@@ -160,3 +160,33 @@ test('viewModel: the startup row shows pending before a check, then the recorded
   const after = viewModel({ integrity: { status: 'consistent' }, mirror: {} }, { status: 'diverged', at: '2026-12-03T00:00:00Z' });
   assert.match(after.rows[6][1], /^本機與鏡像資料尚未一致 · /);
 });
+
+test('startup row: incomplete is labelled as a historical startup result', () => {
+  const v = viewModel({ integrity: { status: 'consistent' }, mirror: {} }, { status: 'incomplete', at: '2026-12-03T00:00:00Z' });
+  assert.match(v.rows[6][1], /^啟動時尚未完成初始化（歷史結果） · /);
+  assert.doesNotMatch(v.rows[6][1], /資料尚未完整/);
+});
+
+test('startup row: other statuses keep their existing wording', () => {
+  const at = '2026-12-03T00:00:00Z';
+  for (const [status, text] of [
+    ['consistent', '本機與鏡像一致'],
+    ['diverged', '本機與鏡像資料尚未一致'],
+    ['corrupt', '鏡像或遷移資料損毀，請勿切換，需人工檢查'],
+    ['check-failed', '完整性檢查失敗'],
+  ]) {
+    const v = viewModel({ integrity: { status: 'consistent' }, mirror: {} }, { status, at });
+    assert.match(v.rows[6][1], new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} · `), status);
+  }
+});
+
+test('integrity row and headline are unchanged by the startup wording', () => {
+  const obs = { integrity: { status: 'incomplete', sourceCount: 0, mirrorCount: null }, mirror: { state: 'ok', migration: 'pending' }, observedAt: '2026-12-03T00:00:00Z' };
+  const without = viewModel(obs, null);
+  const withIncomplete = viewModel(obs, { status: 'incomplete', at: '2026-12-03T00:00:00Z' });
+  assert.equal(withIncomplete.headline, '資料尚未完整（遷移或鏡像尚未完成）');
+  assert.equal(withIncomplete.headline, without.headline);
+  assert.equal(withIncomplete.tone, without.tone);
+  assert.deepEqual(withIncomplete.rows.slice(0, 6), without.rows.slice(0, 6));
+  assert.equal(withIncomplete.rows[1][1], '資料尚未完整（遷移或鏡像尚未完成）');
+});
