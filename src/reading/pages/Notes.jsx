@@ -6,7 +6,7 @@ import { NotebookPen, BookOpen, ChevronLeft, Plus } from 'lucide-react';
 const fmt = (t) => new Date(t).toLocaleDateString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit' });
 
 // 以書名分組：忽略書名號、空白與大小寫，避免同一本書因重複匯入或拍照而分散成好幾張卡。
-export const bookKey = (t) => String(t || '').replace(/[《》\s]/g, '').toLowerCase();
+const bookKey = (t) => String(t || '').replace(/[《》\s]/g, '').toLowerCase();
 
 // 讀書心得：先列出每本書，點進去再看該書的所有心得（包含喜歡的段落摘錄）。
 export default function Notes({ onEdit, onWrite }) {

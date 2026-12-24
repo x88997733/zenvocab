@@ -35,9 +35,6 @@
 .rd-root .player { border-top: 1px solid var(--line); background: var(--card); padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; }
 .rd-root .player input[type=range] { width: 100%; }
 .rd-root .player-buttons { display: flex; gap: 8px; justify-content: center; }
-.rd-root .player-settings { display: flex; gap: 8px; }
-.rd-root .player-settings label { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); }
-.rd-root .player-settings select { flex: 1; min-width: 0; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 .rd-root .stat-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
 .rd-root .tile { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 4px; }
 .rd-root .tile strong { font-size: 18px; }
@@ -263,3 +260,45 @@
 .note-book-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
 .note-book-head strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .note-preview{display:block;font-weight:600;color:#283129;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+
+/* ===== 暖紙書房精修（2026-12）===== */
+.rd-root { --muted: #5f5a4e; --green: #43543f; padding: 14px 16px 100px; }
+.rd-root button { border-radius: 12px; padding: 10px 14px; min-height: 44px; transition: transform .15s ease, background-color .15s ease; }
+.rd-root button:active { transform: scale(.98); }
+.rd-root :focus-visible { outline: 3px solid rgba(138,90,43,.55); outline-offset: 2px; }
+.rd-root .meta { font-size: 13px; }
+.rd-root .rd-seg button { font-size: 15px; }
+.rd-root .header-actions button { font-size: 14px; padding: 10px 14px; }
+
+/* 書櫃：手機固定 2 欄、封面 3:4、卡片圓角陰影統一 */
+.rd-root .shelf-grid { grid-template-columns: repeat(2, 1fr); gap: 14px; }
+@media (min-width: 640px) {
+  .rd-root .shelf-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+}
+.rd-root .book-card { border-radius: 16px; box-shadow: 0 1px 2px rgba(90,61,28,.06), 0 10px 28px rgba(90,61,28,.08); overflow: visible; }
+.rd-root .cover { height: auto; aspect-ratio: 3 / 4; width: 100%; border-radius: 16px 16px 0 0; }
+.rd-root .book-info { padding: 12px; }
+.rd-root .book-info h2 { font-size: 16px; }
+.rd-root .card-actions { display: flex; gap: 8px; margin-top: 6px; }
+.rd-root .card-actions > button.primary { flex: 1; font-size: 15px; font-weight: 700; }
+.rd-root .cover-fallback .cover-author { font-size: 12px; }
+
+/* 「新增書籍」與卡片「更多」選單 */
+.rd-root .more-wrap { position: relative; }
+.rd-root .more-menu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 40;
+  min-width: 190px; background: var(--card); border: 1px solid var(--line);
+  border-radius: 14px; box-shadow: 0 14px 36px rgba(60,42,16,.18); padding: 6px;
+  display: flex; flex-direction: column; animation: rd-menu-in .15s ease;
+}
+@keyframes rd-menu-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.rd-root .more-menu button { border: 0; background: transparent; text-align: left; font-size: 15px; padding: 11px 12px; border-radius: 10px; white-space: nowrap; }
+.rd-root .more-menu button:hover { background: #f4eadb; }
+.rd-root .more-menu button.danger-text { color: #a8432f; }
+.rd-root .card-actions .more-menu { bottom: calc(100% + 6px); top: auto; }
+
+@media (prefers-reduced-motion: reduce) {
+  .rd-root *, .rd-root *::before, .rd-root *::after {
+    animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important;
+  }
+}

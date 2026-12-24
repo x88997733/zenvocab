@@ -3,7 +3,7 @@ import { loadText, loadChapters } from './store.js';
 // 給 AI 的書籍背景資料：電子書取目錄加幾段均勻取樣的內文；實體書用書目資料與目錄照片
 const MAX_CONTEXT = 4000;
 
-export async function ebookContext(book) {
+async function ebookContext(book) {
   const paragraphs = await loadText(book.id);
   const toc = (await loadChapters(book.id)) || [];
   const parts = [];
@@ -17,7 +17,7 @@ export async function ebookContext(book) {
   return parts.join('\n\n').slice(0, MAX_CONTEXT);
 }
 
-export function physicalContext(book) {
+function physicalContext(book) {
   const parts = [];
   if (book.description) parts.push('簡介：' + book.description);
   if (book.toc) parts.push('目錄：\n' + book.toc);

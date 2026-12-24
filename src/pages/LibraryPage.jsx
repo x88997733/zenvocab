@@ -1,7 +1,7 @@
 import {useMemo,useState} from 'react';
 import {Search,BookOpen} from 'lucide-react';
 import WordCard from '../components/WordCard';
-import {LEVELS} from '../utils/vocab';
+import {LEVELS,today} from '../utils/vocab';
 
 export default function LibraryPage({entries,onOpen,onDelete,onFavorite}){
   const [q,setQ]=useState('');
@@ -15,17 +15,17 @@ export default function LibraryPage({entries,onOpen,onDelete,onFavorite}){
   },[entries]);
 
   const list=useMemo(()=>{
-    const today=new Date().toISOString().slice(0,10);
+    const todayStr=today();
     const keyword=q.toLowerCase();
     return entries.filter(x=>
       (level==='all'||x.level===level)
-      &&(filter==='all'||(filter==='favorite'&&x.favorite)||(filter==='due'&&x.nextReviewAt<=today))
+      &&(filter==='all'||(filter==='favorite'&&x.favorite)||(filter==='due'&&x.nextReviewAt<=todayStr))
       &&[x.word,x.translation,...x.tags].join(' ').toLowerCase().includes(keyword)
     );
   },[entries,q,filter,level]);
 
   return <div className="page">
-    <header className="page-title"><span>MY LIBRARY</span><h1>我的單字庫</h1><p>共 {entries.length} 個單字，資料保存在目前裝置。</p></header>
+    <header className="page-title"><h1>我的單字庫</h1><p>共 {entries.length} 個單字，保存在這台裝置；連接雲端硬碟後會自動同步。</p></header>
     <div className="library-tools">
       <div className="filter-tabs">
         <button className={filter==='all'?'active':''} onClick={()=>setFilter('all')}>全部</button>

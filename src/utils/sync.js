@@ -21,6 +21,17 @@ export function addTomb(id) {
   }
 }
 
+// 復原刪除時移除刪除紀錄，讓單字能正常同步。
+export function removeTomb(id) {
+  const t = loadTombs();
+  delete t[id];
+  try {
+    localStorage.setItem(TOMB_KEY, JSON.stringify(t));
+  } catch {
+    /* 儲存空間不足時略過 */
+  }
+}
+
 // 合併本機與雲端：同一個 id 取較新的 updatedAt；同一個字只留一筆；被刪除且刪除時間較新的不保留。
 export function mergeSync(local, remote, tombs) {
   const byId = new Map();

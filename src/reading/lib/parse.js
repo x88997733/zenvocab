@@ -5,7 +5,7 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 // 把一大段文字切成段落（以換行切開，去掉空白行）
-export function splitParagraphs(text) {
+function splitParagraphs(text) {
   return text
     .split(/\r?\n/)
     .map((line) => line.replace(/\s+/g, ' ').trim())
@@ -29,7 +29,7 @@ function decodeText(buffer) {
   return new TextDecoder('utf-8').decode(buffer);
 }
 
-export async function parseTxt(file) {
+async function parseTxt(file) {
   const text = decodeText(await file.arrayBuffer());
   return { title: baseName(file.name), author: '', paragraphs: splitParagraphs(text), cover: null, toc: [] };
 }
@@ -91,7 +91,7 @@ async function readTocEntries(zip, manifestItems, opfDir) {
   return entries;
 }
 
-export async function parseEpub(file) {
+async function parseEpub(file) {
   const buffer = await file.arrayBuffer();
   if (!isZip(buffer)) {
     throw new Error('這個 EPUB 不是有效的壓縮檔格式，可能是改過副檔名的其他檔案，或檔案已損毀');
@@ -176,7 +176,7 @@ async function renderPdfCover(pdf) {
 
 // PDF 的每一行文字都會以換行結束，不能每行都當成一段。
 // 依照版面判斷段落：段首縮排、或上一行明顯短於版面寬度（段尾）才換段，其餘接在同一段。
-export function joinPdfLines(lines) {
+function joinPdfLines(lines) {
   const mode = (arr) => {
     const count = new Map();
     arr.forEach((v) => count.set(v, (count.get(v) || 0) + 1));
@@ -208,7 +208,7 @@ export function joinPdfLines(lines) {
   return out;
 }
 
-export async function parsePdf(file) {
+async function parsePdf(file) {
   const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
   const lines = [];
   for (let i = 1; i <= pdf.numPages; i++) {

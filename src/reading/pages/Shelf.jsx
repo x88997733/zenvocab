@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { parseBook } from '../lib/parse.js';
-import { toTraditional } from '../lib/convert.js';
+// parse.js（PDF/EPUB）與 convert.js（OpenCC）體積大，匯入/辨識時才動態載入。
 import { loadBooks, saveBooks, saveText, loadStats, saveCover, loadCover, deleteBookData, saveChapters } from '../lib/store.js';
 import { statusOf, formatDuration, isFinishedPercent } from '../lib/progress.js';
 import { compressImage } from '../../utils/image.js';
@@ -28,6 +27,8 @@ export default function Shelf({ books, onOpen, onChanged, onWriteNote, onPages, 
   const [view, setView] = useState('reading'); // 'reading' | 'finished'
   const [opened, setOpened] = useState(null); // 已讀完書櫃中打開的書
   const [analyzing, setAnalyzing] = useState(null); // 書籍解析
+  const [addMenu, setAddMenu] = useState(false); // 「新增書籍」選單
+  const [moreFor, setMoreFor] = useState(null); // 卡片「更多」選單開啟的書 id
 
   // 載入封面（Blob → object URL），換書或卸載時釋放
   useEffect(() => {
@@ -67,6 +68,10 @@ export default function Shelf({ books, onOpen, onChanged, onWriteNote, onPages, 
     e.target.value = '';
     if (!files.length) return;
     setError('');
+    const [{ parseBook }, { toTraditional }] = await Promise.all([
+      import('../lib/parse.js'),
+      import('../lib/convert.js'),
+    ]);
     const current = await loadBooks();
     for (const file of files) {
       try {
@@ -131,7 +136,7 @@ export default function Shelf({ books, onOpen, onChanged, onWriteNote, onPages, 
 
   async function fetchBookInfo(query) {
     try {
-      const info = await lookupBook(query);
+      const [{ toTraditional }, info] = await Promise.all([import('../lib/convert.js'), lookupBook(query)]);
       if (!info) return null;
       return { title: toTraditional(info.title), author: toTraditional(info.author), description: toTraditional(info.description) };
     } catch {
@@ -147,6 +152,7 @@ export default function Shelf({ books, onOpen, onChanged, onWriteNote, onPages, 
     try {
       const img = await compressImage(f);
       const r = await readToc(img.data, img.mimeType);
+      const { toTraditional } = await import('../lib/convert.js');
       setPhys((p) => ({ ...(p || {}), toc: toTraditional((r.text || '').trim()), busy: '' }));
     } catch (err) {
       setPhys((p) => ({ ...(p || {}), busy: '' }));
@@ -255,7 +261,7 @@ export default function Shelf({ books, onOpen, onChanged, onWriteNote, onPages, 
         <button
           className={covers[book.id] ? 'cover has-img' : 'cover cover-fallback'}
           style={covers[book.id] ? undefined : { background: coverBg(book.title) }}
-          onClick={selecting ? undefined : () => onOpen(book.id)}
+          onClick={selecting ? undefined : () => (book.physical ? onPages?.(book) : onOpen(book.id))}
         >
           {covers[book.id] ? (
             <img src={covers[book.id]} alt="" />
@@ -285,13 +291,30 @@ export default function Shelf({ books, onOpen, onChanged, onWriteNote, onPages, 
           )}
           {!selecting && (
             <div className="card-actions">
-              {!book.physical && <button onClick={() => onOpen(book.id)}>{book.percent > 0 ? '繼續' : '開始'}</button>}
-              <button onClick={() => onWriteNote(book)}>寫心得</button>
-              {book.physical && <button onClick={() => onPages?.(book)}>拍內頁</button>}
-              {book.physical && <button onClick={() => toggleFinished(book)}>標記已讀完</button>}
-              <button className="ghost" onClick={() => removeBook(book)}>
-                刪除
-              </button>
+              {book.physical ? (
+                <button className="primary" onClick={() => onPages?.(book)}>拍內頁</button>
+              ) : (
+                <button className="primary" onClick={() => onOpen(book.id)}>{book.percent > 0 ? '繼續閱讀' : '開始閱讀'}</button>
+              )}
+              <div className="more-wrap">
+                <button
+                  aria-haspopup="menu"
+                  aria-expanded={moreFor === book.id}
+                  onClick={() => setMoreFor(moreFor === book.id ? null : book.id)}
+                >
+                  更多
+                </button>
+                {moreFor === book.id && (
+                  <div className="more-menu" role="menu">
+                    <button role="menuitem" onClick={() => { setMoreFor(null); onWriteNote(book); }}>寫心得</button>
+                    <button role="menuitem" onClick={() => { setMoreFor(null); setAnalyzing(book); }}>書籍解析</button>
+                    {book.physical && (
+                      <button role="menuitem" onClick={() => { setMoreFor(null); toggleFinished(book); }}>標記已讀完</button>
+                    )}
+                    <button role="menuitem" className="danger-text" onClick={() => { setMoreFor(null); removeBook(book); }}>刪除</button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -317,12 +340,31 @@ export default function Shelf({ books, onOpen, onChanged, onWriteNote, onPages, 
               <button onClick={() => setSelecting(true)} disabled={books.length === 0}>
                 選取
               </button>
-              <button onClick={startPhysical} disabled={!!busy || !!phys}>
-                登錄實體書
-              </button>
-              <button className="primary" onClick={() => inputRef.current?.click()} disabled={!!busy}>
-                匯入書籍
-              </button>
+              <div className="more-wrap">
+                <button
+                  className="primary"
+                  aria-haspopup="menu"
+                  aria-expanded={addMenu}
+                  onClick={() => setAddMenu(!addMenu)}
+                  disabled={!!busy}
+                >
+                  新增書籍
+                </button>
+                {addMenu && (
+                  <div className="more-menu" role="menu">
+                    <button role="menuitem" onClick={() => { setAddMenu(false); inputRef.current?.click(); }}>
+                      匯入電子書（TXT／EPUB／PDF）
+                    </button>
+                    <button
+                      role="menuitem"
+                      onClick={() => { setAddMenu(false); startPhysical(); }}
+                      disabled={!!phys}
+                    >
+                      登錄實體書（拍封面）
+                    </button>
+                  </div>
+                )}
+              </div>
             </>
           )}
         </div>
@@ -373,7 +415,7 @@ export default function Shelf({ books, onOpen, onChanged, onWriteNote, onPages, 
           icon={Library}
           title="書櫃還是空的"
           desc="匯入 TXT、EPUB 或 PDF，或登錄實體書的封面，就能開始。"
-          action="匯入書籍"
+          action="匯入電子書"
           onAction={() => inputRef.current?.click()}
         />
       )}

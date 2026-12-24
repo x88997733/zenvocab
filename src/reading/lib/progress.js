@@ -13,7 +13,7 @@ export function percentAt(offsets, index) {
 }
 
 // 讀完的門檻：分頁時最後一頁的起始段落不一定是全書最後一段，所以 99% 以上就算讀完
-export const FINISHED_AT = 99;
+const FINISHED_AT = 99;
 export const isFinishedPercent = (percent) => (percent || 0) >= FINISHED_AT;
 
 export function statusOf(percent) {

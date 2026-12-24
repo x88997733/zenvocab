@@ -30,7 +30,7 @@ export function isHeadingText(text) {
 }
 
 // 「第X章／節／回」開頭的章節標題：分頁時要從新的一頁開始
-export function isChapterStart(text) {
+function isChapterStart(text) {
   const t = (text || '').trim();
   return t.length > 0 && t.length <= 30 && CHAPTER_RE.test(t);
 }
