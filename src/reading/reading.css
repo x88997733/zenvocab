@@ -302,3 +302,24 @@
     animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important;
   }
 }
+
+/* ===== 版面溢出修正（2026-12-24）=====
+   根因：書櫃 grid 用 repeat(2,1fr)，1fr 的最小值是內容 min-content，
+   大尺寸封面圖/長書名把欄寬撐爆，整頁變寬、右側留白、封面溢出；
+   且 .cover 是 flex，img 的 min-width:auto 不讓它縮小。 */
+.rd-root { width: 100%; min-width: 0; }
+.rd-root .page { padding: 0; }
+.rd-root .shelf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 640px) {
+  .rd-root .shelf-grid { grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); }
+}
+.rd-root .book-card { min-width: 0; }
+.rd-root .cover { min-width: 0; max-width: 100%; overflow: hidden; }
+.rd-root .cover.has-img { display: block; }
+.rd-root .cover img { width: 100%; height: 100%; max-width: 100%; min-width: 0; object-fit: cover; display: block; }
+.rd-root .book-info { min-width: 0; }
+.rd-root .card-actions > button.primary { min-width: 0; }
+.rd-root .card-actions .more-wrap { flex: none; }
+.rd-root .ob-cover img { min-width: 0; max-width: 100%; }
+.rd-root .rd-seg button { min-width: 0; }
+.rd-root .header-actions { min-width: 0; }
