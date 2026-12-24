@@ -1,5 +1,5 @@
 // 閱讀設定：全域預設值，可被「僅應用到當前書籍」的設定覆蓋
-export const DEFAULT_SETTINGS = {
+const DEFAULT_SETTINGS = {
   fontSize: 19,        // 字級 14–28
   margin: 20,          // 左右邊距 px 8–44
   lineHeight: 1.9,     // 行距 1.4–2.6

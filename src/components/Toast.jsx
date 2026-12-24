@@ -1,1 +1,2 @@
-import {CheckCircle2,AlertCircle,Info} from 'lucide-react'; export default function Toast({items}){return <div className="toast-stack">{items.map(t=><div className={`toast ${t.type}`} key={t.id}>{t.type==='error'?<AlertCircle/>:t.type==='info'?<Info/>:<CheckCircle2/>}<span>{t.message}</span></div>)}</div>}
+import {CheckCircle2,AlertCircle,Info} from 'lucide-react';
+export default function Toast({items}){return <div className="toast-stack" aria-live="polite">{items.map(t=><div className={`toast ${t.type}`} key={t.id}>{t.type==='error'?<AlertCircle/>:t.type==='info'?<Info/>:<CheckCircle2/>}<span>{t.message}</span>{t.action&&<button className="toast-action" onClick={t.action.onClick}>{t.action.label}</button>}</div>)}</div>}
