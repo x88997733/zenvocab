@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 // parse.js（PDF/EPUB）與 convert.js（OpenCC）體積大，匯入/辨識時才動態載入。
-import { loadBooks, saveBooks, saveText, loadStats, saveCover, loadCover, deleteBookData, saveChapters } from '../lib/store.js';
+import { loadBooks, saveBooks, saveText, loadStats, saveCover, loadCover, deleteBookData, saveChapters, saveOriginalFile } from '../lib/store.js';
 import { statusOf, formatDuration, isFinishedPercent } from '../lib/progress.js';
 import { compressImage } from '../../utils/image.js';
 import { readBookCover, readToc } from '../../services/api.js';
@@ -90,8 +90,12 @@ export default function Shelf({ books, onOpen, onChanged, onWriteNote, onPages, 
           addedAt: Date.now(),
           hasCover: !!parsed.cover,
           lastRead: null,
+          fileName: file.name,
+          fileType: file.type || '',
+          fileSize: file.size,
         };
         await saveText(id, paragraphs);
+        await saveOriginalFile(id, file); // 保存原檔，雲端同步會一起上傳
         if (parsed.cover) await saveCover(id, parsed.cover);
         if (parsed.toc?.length) await saveChapters(id, parsed.toc);
         current.push(meta);

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { loadBooks } from './lib/store.js';
+import { syncBooks, scheduleBookSync, onBookSyncStatus } from './lib/cloudSync.js';
 import Shelf from './pages/Shelf.jsx';
 import Reader from './pages/Reader.jsx';
 import Stats from './pages/Stats.jsx';
@@ -14,6 +15,7 @@ export default function ReadingApp({ addEntries, toast }) {
   const [openId, setOpenId] = useState(null);
   const [noteTarget, setNoteTarget] = useState(null); // { book, existing? }
   const [pagesBook, setPagesBook] = useState(null); // 實體書內頁
+  const [syncStatus, setSyncStatus] = useState(''); // 書櫃雲端同步狀態
 
   const refresh = useCallback(async () => {
     setBooks(await loadBooks());
@@ -21,6 +23,21 @@ export default function ReadingApp({ addEntries, toast }) {
 
   useEffect(() => {
     refresh();
+    // 進書櫃先跟雲端同步一次（書單/進度/心得/統計/電子書檔案），完成後刷新畫面
+    const off = onBookSyncStatus((st) => {
+      if (st.state === 'syncing') setSyncStatus('書櫃同步中…');
+      else if (st.state === 'done') setSyncStatus(`書櫃已同步 ${new Date(st.at).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`);
+      else if (st.state === 'signed-out' || st.state === 'reauth') setSyncStatus('書櫃尚未連接雲端（設定裡連接 Google 雲端硬碟後自動同步）');
+      else setSyncStatus('書櫃同步失敗，資料仍保存在這台裝置');
+    });
+    syncBooks().then((r) => { if (r.ok) refresh(); });
+    return off;
+  }, [refresh]);
+
+  // 本機有變更（匯入、刪除、進度、心得）後，延遲幾秒自動同步
+  const refreshAndSync = useCallback(async () => {
+    await refresh();
+    scheduleBookSync();
   }, [refresh]);
 
   const openBook = books.find((b) => b.id === openId);
@@ -34,7 +51,7 @@ export default function ReadingApp({ addEntries, toast }) {
           toast={toast}
           onDone={() => {
             setNoteTarget(null);
-            refresh();
+            refreshAndSync();
           }}
         />
       </div>
@@ -50,7 +67,7 @@ export default function ReadingApp({ addEntries, toast }) {
           toast={toast}
           onBack={() => {
             setOpenId(null);
-            refresh();
+            refreshAndSync();
           }}
           onProgress={refresh}
         />
@@ -60,6 +77,7 @@ export default function ReadingApp({ addEntries, toast }) {
 
   return (
     <div className="rd-root">
+      {syncStatus && <p className="rd-sync-status" style={{ margin: '0 0 8px', fontSize: 13, opacity: 0.75 }}>{syncStatus}</p>}
       <div className="rd-seg">
         <button className={tab === 'shelf' ? 'active' : ''} onClick={() => setTab('shelf')}>
           書櫃
@@ -83,7 +101,7 @@ export default function ReadingApp({ addEntries, toast }) {
         <Shelf
           books={books}
           onOpen={setOpenId}
-          onChanged={refresh}
+          onChanged={refreshAndSync}
           onWriteNote={(book) => setNoteTarget({ book })}
           onPages={setPagesBook}
           toast={toast}
