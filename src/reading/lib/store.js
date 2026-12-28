@@ -2,7 +2,19 @@ import { get, set, del } from 'idb-keyval';
 
 // 書櫃清單（不含全文）
 export const loadBooks = () => get('books').then((v) => v ?? []);
-export const saveBooks = (books) => set('books', books);
+// 存檔時幫「內容有變」的書蓋 updatedAt，雲端同步靠它判斷哪邊比較新。
+export async function saveBooks(books) {
+  const prev = new Map((await loadBooks()).map((b) => [b.id, b]));
+  const now = Date.now();
+  const stamped = books.map((b) => {
+    const old = prev.get(b.id);
+    if (!old) return { ...b, updatedAt: b.updatedAt || now };
+    const strip = ({ updatedAt, ...rest }) => JSON.stringify(rest);
+    return strip(old) === strip(b) ? b : { ...b, updatedAt: now };
+  });
+  await set('books', stamped);
+  return stamped;
+}
 
 // 每本書的全文段落（轉成繁體後存入）
 export const loadText = (id) => get(`text:${id}`).then((v) => v ?? []);
@@ -38,7 +50,12 @@ export const loadCover = (id) => get(`cover:${id}`);
 
 // 刪除書時清掉全文與封面
 export async function deleteBookData(id) {
+  // 刪除紀錄（tombstone）：讓雲端同步知道這本書是被刪掉的，不要從別台裝置同步回來。
+  const tombs = (await get('bookTombs')) ?? {};
+  tombs[id] = Date.now();
+  await set('bookTombs', tombs);
   await del(`text:${id}`);
+  await del(`file:${id}`);
   await del(`cover:${id}`);
   await del(`chapters:${id}`);
   await del(`anno:${id}`);
@@ -61,3 +78,16 @@ export const saveAnalysis = (id, data) => set(`analysis:${id}`, data);
 // 實體書拍下的內頁文字：[{ id, text, createdAt }]
 export const loadPhysPages = (id) => get(`phys:${id}`).then((v) => v ?? []);
 export const savePhysPages = (id, pages) => set(`phys:${id}`, pages);
+
+// 電子書原檔（EPUB/PDF/TXT 的 Blob），匯入時保存，雲端同步會一起上傳。
+export const saveOriginalFile = (id, blob) => set(`file:${id}`, blob);
+export const loadOriginalFile = (id) => get(`file:${id}`);
+
+// 雲端同步狀態與刪除紀錄（cloudSync.js 使用）
+export const loadBookTombs = () => get('bookTombs').then((v) => v ?? {});
+export const saveBookTombs = (tombs) => set('bookTombs', tombs);
+export const loadSyncState = () => get('bookSyncState').then((v) => v ?? {});
+export const saveSyncState = (state) => set('bookSyncState', state);
+export const saveStats = (stats) => set('stats', stats);
+// 同步寫入專用：不蓋 updatedAt，避免兩台裝置互相把時間灌新、同步停不下來。
+export const saveBooksRaw = (books) => set('books', books);
