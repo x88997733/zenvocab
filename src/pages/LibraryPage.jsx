@@ -1,7 +1,7 @@
 import {useMemo,useState} from 'react';
 import {Search,BookOpen} from 'lucide-react';
 import WordCard from '../components/WordCard';
-import {LEVELS,today} from '../utils/vocab';
+import {LEVELS,UNGRADED,levelOf,today} from '../utils/vocab';
 
 export default function LibraryPage({entries,onOpen,onDelete,onFavorite}){
   const [q,setQ]=useState('');
@@ -10,7 +10,7 @@ export default function LibraryPage({entries,onOpen,onDelete,onFavorite}){
 
   const counts=useMemo(()=>{
     const c={};
-    entries.forEach(x=>{c[x.level]=(c[x.level]||0)+1;});
+    entries.forEach(x=>{const l=levelOf(x);c[l]=(c[l]||0)+1;});
     return c;
   },[entries]);
 
@@ -18,7 +18,7 @@ export default function LibraryPage({entries,onOpen,onDelete,onFavorite}){
     const todayStr=today();
     const keyword=q.toLowerCase();
     return entries.filter(x=>
-      (level==='all'||x.level===level)
+      (level==='all'||levelOf(x)===level)
       &&(filter==='all'||(filter==='favorite'&&x.favorite)||(filter==='due'&&x.nextReviewAt<=todayStr))
       &&[x.word,x.translation,...x.tags].join(' ').toLowerCase().includes(keyword)
     );
@@ -35,6 +35,7 @@ export default function LibraryPage({entries,onOpen,onDelete,onFavorite}){
       <div className="level-tabs">
         <button className={level==='all'?'active':''} onClick={()=>setLevel('all')}>全部等級</button>
         {LEVELS.map(l=><button key={l} className={level===l?'active':''} onClick={()=>setLevel(l)}>{l}<small>{counts[l]||0}</small></button>)}
+        {counts[UNGRADED]>0&&<button className={level===UNGRADED?'active':''} onClick={()=>setLevel(UNGRADED)}>未分級<small>{counts[UNGRADED]}</small></button>}
       </div>
       <label><Search/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="搜尋單字或中文"/></label>
     </div>

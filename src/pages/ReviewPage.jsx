@@ -1,17 +1,21 @@
 import {useMemo,useRef,useState} from 'react';
 import {GraduationCap,Volume2,Mic,MicOff,RotateCcw,Check,Smile,Plus,X} from 'lucide-react';
-import {dueEntries,norm} from '../utils/vocab';
+import {dueByLevel,dueCounts,levelTotals,levelLabel,pickReviewLevel,nextDueLevel,LEVELS,UNGRADED,norm} from '../utils/vocab';
 import {speak,similarity} from '../utils/speech';
 import {useSpeech} from '../hooks/useSpeech';
 import {lookupWord} from '../services/api';
 import SelectionMenu from '../components/SelectionMenu';
 
 const BATCH=5; // 每組五個，背完可選擇再背一組或結束
+const LEVEL_KEY='zen_review_level'; // 記住上次選的分級
 
 export default function ReviewPage({entries,onGrade,toast,addEntries}){
-  const queue=useMemo(()=>dueEntries(entries),[entries]);
-  const [total]=useState(()=>dueEntries(entries).length);
-  const [done,setDone]=useState(0);
+  // 預設先簡單：沒選過就從 A1 開始，A1 今天沒有待複習才自動往上找最低級。
+  const [initial]=useState(()=>pickReviewLevel(entries,localStorage.getItem(LEVEL_KEY)));
+  const [level,setLevel]=useState(initial.level);
+  const [autoNote,setAutoNote]=useState(initial.auto?`A1 今天沒有待複習，先從 ${levelLabel(initial.level)} 開始`:'');
+  // 每級各自的今日進度：切換分級不清除，切回來接續。
+  const [sessions,setSessions]=useState(()=>({[initial.level]:{total:dueByLevel(entries,initial.level).length,done:0}}));
   const [inBatch,setInBatch]=useState(0);
   const [batchOver,setBatchOver]=useState(false);
   const [ended,setEnded]=useState(false);
@@ -24,10 +28,32 @@ export default function ReviewPage({entries,onGrade,toast,addEntries}){
   const cardRef=useRef(null);
   const sheetRef=useRef(null);
   const {listening,start,stop}=useSpeech();
-  const item=queue[index];
-  const inLibrary=Boolean(detail)&&entries.some(x=>norm(x.word)===norm(detail.word));
 
-  function grade(g){onGrade(item.id,g);setShow(false);setSpoken('');setScore(null);setDone(d=>d+1);const n=inBatch+1;if(n>=BATCH){setBatchOver(true);setInBatch(0);}else setInBatch(n);if(index>=queue.length-1)setIndex(0);}
+  const queue=useMemo(()=>dueByLevel(entries,level),[entries,level]);
+  const counts=useMemo(()=>dueCounts(entries),[entries]);
+  const totals=useMemo(()=>levelTotals(entries),[entries]);
+  const session=sessions[level]||{total:queue.length,done:0};
+  const item=queue[Math.min(index,Math.max(queue.length-1,0))];
+  const inLibrary=Boolean(detail)&&entries.some(x=>norm(x.word)===norm(detail.word));
+  const nextLevel=nextDueLevel(entries,level);
+
+  function switchLevel(next){
+    if(next===level)return;
+    localStorage.setItem(LEVEL_KEY,next);
+    setLevel(next);
+    setAutoNote('');
+    setSessions(s=>s[next]?s:{...s,[next]:{total:dueByLevel(entries,next).length,done:0}});
+    setInBatch(0);setBatchOver(false);setEnded(false);setIndex(0);
+    setShow(false);setSpoken('');setScore(null);
+  }
+
+  function grade(g){
+    onGrade(item.id,g);setShow(false);setSpoken('');setScore(null);
+    setSessions(s=>{const cur=s[level]||{total:queue.length,done:0};return{...s,[level]:{...cur,done:cur.done+1}};});
+    const n=inBatch+1;
+    if(n>=BATCH){setBatchOver(true);setInBatch(0);}else setInBatch(n);
+    if(index>=queue.length-1)setIndex(0);
+  }
 
   function mic(){
     if(listening)return stop();
@@ -61,15 +87,37 @@ export default function ReviewPage({entries,onGrade,toast,addEntries}){
     finally{setBusy(false);}
   }
 
-  if(ended)return <div className="page"><div className="review-done"><Smile/><h1>今天先到這裡</h1><p>今天完成 {done} 個單字。明天再來，每天一組五個，慢慢就記住了。</p></div></div>;
-  if(batchOver)return <div className="page"><div className="review-done"><Check/><h1>這一組完成了</h1><p>已完成 {BATCH} 個。要再背一組五個，還是今天到這裡？</p><div className="batch-choice"><button className="primary" onClick={()=>setBatchOver(false)}>再背五個</button><button onClick={()=>setEnded(true)}>結束</button></div></div></div>;
-  if(!item)return <div className="page"><div className="review-done"><Smile/><h1>今天複習完成</h1><p>做得很好。明天再回來複習到期字卡。</p></div></div>;
+  const chip=(value,label)=>{
+    const noWords=value!=='all'&&totals[value]===0;
+    return <button key={value} className={level===value?'active':''} disabled={noWords}
+      title={noWords?`${label} 尚未有單字`:`${label} 待複習 ${counts[value]} 個`}
+      onClick={()=>switchLevel(value)}>{label}<small>{counts[value]}</small></button>;
+  };
+  const levelBar=<>
+    <div className="level-tabs review-levels" role="tablist" aria-label="英文分級">
+      {chip('all','全部')}
+      {LEVELS.map(l=>chip(l,l))}
+      {totals[UNGRADED]>0&&chip(UNGRADED,'未分級')}
+    </div>
+    {autoNote&&<p className="review-note">{autoNote}，也可以點上面自己選。</p>}
+  </>;
+
+  if(ended)return <div className="page">{levelBar}<div className="review-done"><Smile/><h1>今天先到這裡</h1><p>{levelLabel(level)} 今天完成 {session.done} 個單字。明天再來，每天一組五個，慢慢就記住了。</p></div></div>;
+  if(batchOver)return <div className="page">{levelBar}<div className="review-done"><Check/><h1>這一組完成了</h1><p>{levelLabel(level)} 已完成 {BATCH} 個{queue.length?`，還剩 ${queue.length} 個待複習`:''}。要再背一組五個，還是今天到這裡？</p><div className="batch-choice">{queue.length
+      ?<button className="primary" onClick={()=>setBatchOver(false)}>再背五個</button>
+      :nextLevel&&<button className="primary" onClick={()=>switchLevel(nextLevel)}>換 {levelLabel(nextLevel)}（{counts[nextLevel]} 個）</button>}<button onClick={()=>setEnded(true)}>結束</button></div></div></div>;
+  if(!item)return <div className="page">{levelBar}<div className="review-done"><Smile/>
+    <h1>{counts.all===0?'今天複習完成':`${levelLabel(level)} 今天複習完成`}</h1>
+    <p>{counts.all===0?'做得很好。明天再回來複習到期字卡。':`${levelLabel(level)} 沒有待複習的單字了，其他級別還有 ${counts.all} 個。`}</p>
+    {nextLevel&&<div className="batch-choice"><button className="primary" onClick={()=>switchLevel(nextLevel)}>換 {levelLabel(nextLevel)}（{counts[nextLevel]} 個）</button><button onClick={()=>switchLevel('all')}>全部一起複習</button></div>}
+  </div></div>;
 
   return <div className="page review-page">
-    <header className="review-head"><div><span>今日 {done} / {total}</span><strong>本組 {inBatch+1} / {BATCH}</strong></div><div className="progress"><i style={{width:`${total?(done/total)*100:0}%`}}/></div></header>
+    {levelBar}
+    <header className="review-head"><div><span>{levelLabel(level)} 今日 {session.done} / {session.total}</span><strong>本組 {inBatch+1} / {BATCH}</strong></div><div className="progress"><i style={{width:`${session.total?Math.min(session.done/session.total,1)*100:0}%`}}/></div></header>
     <article className="review-card" ref={cardRef}>
       <div className="review-word">
-        <span>{item.level}</span>
+        <span>{item.level||'未分級'}</span>
         <h1>{item.word}</h1>
         <p>{item.phonetic}</p>
         {item.phonicsSplit&&<p className="phonics-hint">{item.phonicsSplit}</p>}
@@ -92,7 +140,7 @@ export default function ReviewPage({entries,onGrade,toast,addEntries}){
     </div>}
     {detail&&<div className="modal-backdrop" onClick={()=>setDetail(null)}>
       <section className="sheet" ref={sheetRef} onClick={e=>e.stopPropagation()}>
-        <header><div><h2>{detail.word}</h2><p>{detail.phonetic} · {detail.partOfSpeech} · {detail.level}</p></div><button onClick={()=>setDetail(null)}><X/></button></header>
+        <header><div><h2>{detail.word}</h2><p>{detail.phonetic} · {detail.partOfSpeech} · {detail.level||'未分級'}</p></div><button onClick={()=>setDetail(null)}><X/></button></header>
         <div className="detail-actions">
           <button onClick={()=>speak(detail.word)}><Volume2/>聽發音</button>
           <button onClick={()=>addOne(detail)} disabled={busy||inLibrary}>{inLibrary?'已在單字庫':<><Plus/>加入單字庫</>}</button>

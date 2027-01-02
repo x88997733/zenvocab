@@ -161,3 +161,9 @@ img{max-width:100%}
 }
 .streak{flex:none;width:84px}
 .streak span{white-space:nowrap}
+
+/* 複習頁英文分級選擇 */
+.review-levels{margin:0 0 12px;padding-bottom:4px}
+.review-levels button{min-height:44px;padding:8px 14px;font-weight:600}
+.review-levels button:disabled{opacity:.45;cursor:not-allowed}
+.review-note{margin:-4px 0 12px;font-size:13px;color:var(--muted)}
