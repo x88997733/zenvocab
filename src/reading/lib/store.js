@@ -83,6 +83,16 @@ export const savePhysPages = (id, pages) => set(`phys:${id}`, pages);
 export const saveOriginalFile = (id, blob) => set(`file:${id}`, blob);
 export const loadOriginalFile = (id) => get(`file:${id}`);
 
+// 實體書閱讀紀錄（計時/手動補登）：[{ id, bookId, date, seconds, startPage, endPage, note, source, createdAt, updatedAt, deleted? }]
+// 與電子書自動統計 stats 分開存，顯示時合併，不會重複計算；刪除留墓碑（deleted）供雲端同步。
+export const loadSessions = () => get('sessions').then((v) => v ?? []);
+export const saveSessions = (sessions) => set('sessions', sessions);
+
+// 進行中的實體書計時（只存本機）：{ bookId, startedAt }，重整/離開頁面回來可接續
+export const loadActiveTimer = () => get('activeTimer').then((v) => v ?? null);
+export const saveActiveTimer = (timer) => set('activeTimer', timer);
+export const clearActiveTimer = () => del('activeTimer');
+
 // 雲端同步狀態與刪除紀錄（cloudSync.js 使用）
 export const loadBookTombs = () => get('bookTombs').then((v) => v ?? {});
 export const saveBookTombs = (tombs) => set('bookTombs', tombs);

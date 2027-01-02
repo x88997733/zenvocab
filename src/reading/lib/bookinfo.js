@@ -42,5 +42,6 @@ export async function lookupBook({ isbn, title, author }) {
     title: info.title || '',
     author: (info.authors || []).join('、'),
     description: (info.description || '').replace(/<[^>]+>/g, '').slice(0, 1500),
+    pageCount: info.pageCount || null,
   };
 }

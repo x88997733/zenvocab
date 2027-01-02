@@ -104,6 +104,7 @@ export default function ReadingApp({ addEntries, toast }) {
           onChanged={refreshAndSync}
           onWriteNote={(book) => setNoteTarget({ book })}
           onPages={setPagesBook}
+          onShowStats={() => setTab('stats')}
           toast={toast}
         />
       )}
