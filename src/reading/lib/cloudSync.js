@@ -16,8 +16,9 @@ import {
   loadChapters, saveChapters, loadAnno, saveAnno, loadAnalysis, saveAnalysis,
   loadPhysPages, savePhysPages, loadStats, saveStats, loadOriginalFile,
   saveOriginalFile, loadBookTombs, saveBookTombs, loadSyncState, saveSyncState,
-  deleteBookData,
+  deleteBookData, loadSessions, saveSessions,
 } from './store.js';
+import { mergeSessions } from './bookshelf.js';
 import { loadNotes, saveNotes } from './notes.js';
 
 const MANIFEST = 'zenvocab-books.json';
@@ -113,13 +114,13 @@ async function doSync() {
   const files = await listAppFiles();
   const byName = new Map(files.map((f) => [f.name, f]));
   const manifestFile = byName.get(MANIFEST);
-  let remote = { books: [], notes: [], stats: {}, tombs: {}, bundles: {} };
+  let remote = { books: [], notes: [], stats: {}, tombs: {}, bundles: {}, sessions: [] };
   if (manifestFile) {
     try { remote = { ...remote, ...(await (await downloadAppFile(manifestFile.id)).json()) }; } catch { /* 雲端 manifest 壞掉就以本機重建 */ }
   }
 
-  const [localBooks, localNotes, localStats, localTombs, state] = await Promise.all([
-    loadBooks(), loadNotes(), loadStats(), loadBookTombs(), loadSyncState(),
+  const [localBooks, localNotes, localStats, localTombs, state, localSessions] = await Promise.all([
+    loadBooks(), loadNotes(), loadStats(), loadBookTombs(), loadSyncState(), loadSessions(),
   ]);
   const tombs = { ...(remote.tombs || {}) };
   for (const [id, at] of Object.entries(localTombs)) tombs[id] = Math.max(tombs[id] || 0, at);
@@ -128,6 +129,8 @@ async function doSync() {
     .sort((a, b) => (b.lastRead || 0) - (a.lastRead || 0) || (b.addedAt || 0) - (a.addedAt || 0));
   const notes = mergeByUpdatedAt(localNotes, remote.notes || [], {});
   const stats = mergeStats(localStats, remote.stats);
+  // 實體書閱讀紀錄：同 id 取較新（含刪除墓碑）
+  const sessions = mergeSessions(localSessions, remote.sessions);
 
   // 套用刪除：本機有、但合併後消失的書，清掉本機資料
   const keepIds = new Set(books.map((b) => b.id));
@@ -195,10 +198,11 @@ async function doSync() {
   await saveBooksRaw(books);
   await saveNotes(notes);
   await saveStats(stats);
+  await saveSessions(sessions);
   await saveBookTombs(tombs);
   await saveSyncState(nextState);
 
-  const manifest = { version: 1, updatedAt: Date.now(), books, notes, stats, tombs, bundles };
+  const manifest = { version: 1, updatedAt: Date.now(), books, notes, stats, tombs, bundles, sessions };
   await uploadAppFile(manifestFile?.id, MANIFEST, JSON.stringify(manifest), 'application/json');
 
   const result = { ok: true, books: books.length, uploaded, downloaded, at: Date.now() };

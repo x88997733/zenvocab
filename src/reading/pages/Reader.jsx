@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Moon, Bookmark, BookmarkCheck, List, Type, TextSelect } from 'lucide-react';
-import { loadBooks, saveBooks, loadText, addReadingSeconds, loadChapters, loadAnno, saveAnno } from '../lib/store.js';
-import { offsetsOf, percentAt, statusOf } from '../lib/progress.js';
+import { loadBooks, saveBooks, loadText, addReadingSeconds, loadChapters, loadAnno, saveAnno, todayKey } from '../lib/store.js';
+import { offsetsOf, percentAt, statusOf, isFinishedPercent } from '../lib/progress.js';
 import { splitSentences, pickDefaultVoice } from '../lib/speech.js';
 import { loadGlobalSettings, saveGlobalSettings, effectiveSettings, THEMES, FONTS } from '../lib/settings.js';
 import { pageForParagraph, pageForPos } from '../lib/pagination.js';
@@ -177,9 +177,20 @@ export default function Reader({ book, onBack, onProgress, addEntries, toast }) 
     loadBooks()
       .then((all) =>
         saveBooks(
-          all.map((b) =>
-            b.id === book.id ? { ...b, index: i, percent: Math.max(percent, b.percent || 0), lastRead: Date.now() } : b
-          )
+          all.map((b) => {
+            if (b.id !== book.id) return b;
+            const pct = Math.max(percent, b.percent || 0);
+            const next = { ...b, index: i, percent: pct, lastRead: Date.now() };
+            // 讀完自動標記並記讀完日期（月/年統計用）；開始讀則狀態轉「在讀」
+            if (isFinishedPercent(pct)) {
+              next.status = 'finished';
+              next.finished = true;
+              if (!next.finishedAt) next.finishedAt = todayKey();
+            } else if (pct > 0 && b.status !== 'finished') {
+              next.status = 'reading';
+            }
+            return next;
+          })
         )
       )
       .then(onProgress);
